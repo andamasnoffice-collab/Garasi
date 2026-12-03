@@ -2108,7 +2108,8 @@
                     statusIcon.className = isConnected
                         ? 'fa-solid fa-cloud-check mr-1'
                         : 'fa-solid fa-circle-exclamation mr-1';
-                    statusInfo.replaceChildren(statusIcon, document.createTextNode(String(text ?? '')));
+                    statusText.append(statusIcon, document.createTextNode(String(text ?? '')));
+                    statusInfo.replaceChildren(statusText);
                 }
                 if (window.updateGlobalConnectionIndicator) window.updateGlobalConnectionIndicator();
             },
