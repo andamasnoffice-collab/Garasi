@@ -13,7 +13,7 @@ public class GarasiKuMessagingService extends FirebaseMessagingService {
  @Override public void onNewToken(String token) {
   super.onNewToken(token);
   getSharedPreferences("garasiku_fcm", MODE_PRIVATE).edit().putString("fcm_token", token).apply();
-  Log.i("GarasiKuFCM", "FCM token refreshed: " + token);
+  Log.i("GarasiKuFCM", "FCM token refreshed and stored locally.");
  }
  @Override public void onMessageReceived(RemoteMessage message) {
   super.onMessageReceived(message);
