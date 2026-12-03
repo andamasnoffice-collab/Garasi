@@ -2098,9 +2098,17 @@
                     : 'w-2 h-2 rounded-full bg-amber-400';
                 if (label) label.innerText = isConnected ? 'Cloud Sync' : 'Cloud DB';
                 if (statusInfo) {
-                    statusInfo.innerHTML = isConnected
-                        ? `<span class="text-emerald-400 font-semibold"><i class="fa-solid fa-cloud-check mr-1"></i>${text}</span>`
-                        : `<span class="text-rose-400 font-medium"><i class="fa-solid fa-circle-exclamation mr-1"></i>${text}</span>`;
+                    // Status/error text can contain server messages. Render it as text,
+                    // never as HTML, so remote or malformed values cannot inject markup.
+                    const statusText = document.createElement('span');
+                    statusText.className = isConnected
+                        ? 'text-emerald-400 font-semibold'
+                        : 'text-rose-400 font-medium';
+                    const statusIcon = document.createElement('i');
+                    statusIcon.className = isConnected
+                        ? 'fa-solid fa-cloud-check mr-1'
+                        : 'fa-solid fa-circle-exclamation mr-1';
+                    statusInfo.replaceChildren(statusIcon, document.createTextNode(String(text ?? '')));
                 }
                 if (window.updateGlobalConnectionIndicator) window.updateGlobalConnectionIndicator();
             },
@@ -4015,13 +4023,20 @@
                               type === 'warning' ? 'fa-triangle-exclamation text-amber-400' :
                               'fa-circle-info text-cyan-400';
 
-            toast.innerHTML = `
-                <i class="fa-solid ${iconClass} text-base mt-0.5"></i>
-                <div class="flex-1">
-                    <h4 class="font-bold text-white">${title}</h4>
-                    <p class="text-[11px] text-slate-300 mt-0.5">${message}</p>
-                </div>
-            `;
+            // Toast content may include vehicle names, device names, or Firebase
+            // errors. Use textContent rather than interpolating values into innerHTML.
+            const icon = document.createElement('i');
+            icon.className = `fa-solid ${iconClass} text-base mt-0.5`;
+            const content = document.createElement('div');
+            content.className = 'flex-1';
+            const heading = document.createElement('h4');
+            heading.className = 'font-bold text-white';
+            heading.textContent = String(title ?? '');
+            const body = document.createElement('p');
+            body.className = 'text-[11px] text-slate-300 mt-0.5';
+            body.textContent = String(message ?? '');
+            content.append(heading, body);
+            toast.append(icon, content);
 
             container.appendChild(toast);
             requestAnimationFrame(() => toast.classList.remove('translate-y-3', 'opacity-0'));
