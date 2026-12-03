@@ -2315,8 +2315,8 @@
                 if (!this.db || this.etollStateUnsubscriber) return;
                 const ref = doc(this.db, 'garasiku_fleet', 'shared_state');
                 this.etollStateUnsubscriber = onSnapshot(ref, { includeMetadataChanges: false }, (snap) => {
-                    // Jangan render snapshot lokal yang masih pending; tunggu konfirmasi server.
-                    if (!snap.exists()) return;
+                    // Jangan terapkan snapshot lokal yang masih pending; tunggu konfirmasi server.
+                    if (!snap.exists() || snap.metadata?.hasPendingWrites) return;
                     const data = snap.data() || {};
                     if (!data.etollState || typeof data.etollState !== 'object') return;
                     window.cloudEtollState = data.etollState;
@@ -2726,24 +2726,13 @@
                 this.stateWriteInFlight = (async () => {
                     try {
                         const syncDoc = doc(this.db, 'garasiku_fleet', 'shared_state');
-                        const etollState = {};
-                        (window.etolls || []).forEach(card => {
-                            const key = String(card.sourceCardId || card.cardNo || card.id || '').trim();
-                            if (!key) return;
-                            etollState[key] = {
-                                active: card.active !== false,
-                                status: card.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE',
-                                holderName: card.status === 'BORROWED' ? (card.holderName || null) : null,
-                                balance: Number.isFinite(Number(card.balance)) ? Number(card.balance) : 0,
-                                nopol: String(card.nopol || ''),
-                                color: String(card.color || '')
-                            };
-                        });
                         const payload = {
                             schemaVersion: 6,
                             vehicleSettings: collectVehicleSettings(),
                             driverSettings: collectDriverSettings(),
-                            etollState,
+                            // Status E-Toll sengaja tidak dikirim melalui penyimpanan umum.
+                            // Perubahan status hanya boleh lewat transaksi kartu persistEtollCardState,
+                            // agar cache perangkat yang usang tidak mengubah BORROWED menjadi AVAILABLE.
                             adminPin: window.adminPin || '1234',
                             telegramConfig: window.telegramConfig || {
                                 botToken: '', chatId: '', notifyCheckout: true, notifyCheckin: true, notifyEtoll: true
@@ -2756,7 +2745,7 @@
                         const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
                         const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
                         const objectLike = value => value && typeof value === 'object' && !Array.isArray(value);
-                        // Merge per-key untuk map pengaturan/etollState agar perubahan perangkat lain
+                        // Merge per-key untuk map pengaturan agar perubahan perangkat lain
                         // pada key berbeda tidak tertimpa oleh cache lokal yang lebih lama.
                         const mergeObjectChanges = (base, local, latest) => {
                             const out = objectLike(latest) ? clone(latest) : {};
@@ -2779,7 +2768,7 @@
                         };
                         const mergeField = (field, base, local, latest) => {
                             if (same(base, local)) return clone(latest);
-                            if (['vehicleSettings','driverSettings','etollState','telegramConfig','appSettings'].includes(field)) {
+                            if (['vehicleSettings','driverSettings','telegramConfig','appSettings'].includes(field)) {
                                 return mergeObjectChanges(base, local, latest);
                             }
                             return clone(local);
