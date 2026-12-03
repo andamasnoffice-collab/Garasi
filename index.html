@@ -3873,7 +3873,7 @@
             openModal('modal-change-pin');
         }
 
-        function handleChangePinSubmit(event) {
+        async function handleChangePinSubmit(event) {
             event.preventDefault();
             const oldPin = document.getElementById('pin-old').value.trim();
             const newPin = document.getElementById('pin-new').value.trim();
