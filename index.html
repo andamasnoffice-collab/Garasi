@@ -3893,10 +3893,17 @@
                 return;
             }
 
+            const previousPin = window.adminPin;
             window.adminPin = newPin;
-            saveToStorage();
-            closeModal('modal-change-pin');
-            showToast("PIN Berhasil Diganti", "PIN baru telah aktif & tersimpan di Firebase.", "success");
+            try {
+                await saveToStorage();
+                closeModal('modal-change-pin');
+                showToast("PIN Berhasil Diganti", "PIN baru telah dikonfirmasi tersimpan di Firebase.", "success");
+            } catch (error) {
+                window.adminPin = previousPin;
+                try { localStorage.setItem('garasiku_admin_pin', previousPin); } catch (e) {}
+                showToast("Gagal Menyimpan PIN", error?.message || "Firebase belum mengonfirmasi perubahan PIN.", "error");
+            }
         }
 
         // ============================================================
@@ -6502,7 +6509,7 @@
             }
         }
 
-        function saveTelegramSettings(event) {
+        async function saveTelegramSettings(event) {
             event.preventDefault();
             window.telegramConfig.botToken = document.getElementById('tg-token').value.trim();
             window.telegramConfig.chatId = document.getElementById('tg-chatid').value.trim();
@@ -6510,10 +6517,14 @@
             window.telegramConfig.notifyCheckin = document.getElementById('tg-notify-checkin').checked;
             window.telegramConfig.notifyEtoll = document.getElementById('tg-notify-etoll') ? document.getElementById('tg-notify-etoll').checked : true;
 
-            saveToStorage();
-            updateTelegramStatusDot();
-            closeModal('modal-telegram');
-            showToast("Pengaturan Tersimpan", "Konfigurasi Bot Telegram tersimpan di Cloud Firebase.", "success");
+            try {
+                await saveToStorage();
+                updateTelegramStatusDot();
+                closeModal('modal-telegram');
+                showToast("Pengaturan Tersimpan", "Konfigurasi Bot Telegram telah dikonfirmasi tersimpan di Firebase.", "success");
+            } catch (error) {
+                showToast("Gagal Menyimpan Pengaturan", error?.message || "Firebase belum mengonfirmasi penyimpanan.", "error");
+            }
         }
 
         function escapeTg(str) {
