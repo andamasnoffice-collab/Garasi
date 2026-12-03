@@ -5356,7 +5356,7 @@
                 const previousActive = card.active !== false;
                 card.active = !previousActive;
                 try {
-                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' }, newRecap);
+                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' });
                     await saveToStorage();
                 } catch (error) {
                     card.active = previousActive;
@@ -5531,7 +5531,7 @@
                     // Status kartu sudah dikonfirmasi melalui transaksi Firestore di atas.
                     // Simpan cache/riwayat sebagai langkah pendukung; kegagalan sinkronisasi
                     // umum tidak boleh membatalkan status kartu yang sudah berhasil ditulis.
-                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' });
+                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' }, newRecap);
                     try {
                         await saveToStorage();
                     } catch (supportErr) {
