@@ -5513,10 +5513,12 @@
                     // umum tidak boleh membatalkan status kartu yang sudah berhasil ditulis.
                     await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' });
                     try {
-                        const cloudSaved = await saveToStorage();
-                        if (cloudSaved === false) console.warn('Status kartu tersimpan, tetapi sinkronisasi data pendukung tertunda.');
+                        await saveToStorage();
                     } catch (supportErr) {
-                        console.warn('Status kartu tersimpan; sinkronisasi data pendukung tertunda:', supportErr);
+                        setEtollFormSaving(event, false);
+                        showToast('Status Tersimpan, Riwayat Gagal', 'Status kartu sudah tercatat di Firebase, tetapi sinkronisasi riwayat belum terkonfirmasi. Jangan ulangi penyerahan; muat ulang dan periksa riwayat.', 'error');
+                        console.error('Status penyerahan tersimpan tetapi riwayat gagal:', supportErr);
+                        return;
                     }
                 } catch (err) {
                     card.status = 'AVAILABLE'; card.holderName = null;
@@ -5597,10 +5599,12 @@
                     // umum tidak boleh membatalkan status kartu yang sudah berhasil ditulis.
                     await persistEtollCardState(card, { expectedStatus: 'BORROWED', expectedHolder: oldHolder });
                     try {
-                        const cloudSaved = await saveToStorage();
-                        if (cloudSaved === false) console.warn('Status kartu tersimpan, tetapi sinkronisasi data pendukung tertunda.');
+                        await saveToStorage();
                     } catch (supportErr) {
-                        console.warn('Status kartu tersimpan; sinkronisasi data pendukung tertunda:', supportErr);
+                        setEtollFormSaving(event, false);
+                        showToast('Status Tersimpan, Riwayat Gagal', 'Status kartu sudah tercatat di Firebase, tetapi sinkronisasi riwayat belum terkonfirmasi. Jangan ulangi pengembalian; muat ulang dan periksa riwayat.', 'error');
+                        console.error('Status pengembalian tersimpan tetapi riwayat gagal:', supportErr);
+                        return;
                     }
                 } catch (err) {
                     card.status = 'BORROWED'; card.holderName = oldHolder; card.balance = oldBal;
