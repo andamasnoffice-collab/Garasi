@@ -4735,9 +4735,9 @@
             const endDate = document.getElementById('log-filter-end-date')?.value || '';
 
             let filtered = window.logs.filter(l => {
-                const matchSearch = l.plate.toLowerCase().includes(searchQuery) ||
-                                    l.driverName.toLowerCase().includes(searchQuery) ||
-                                    (l.destination && l.destination.toLowerCase().includes(searchQuery));
+                const matchSearch = String(l.plate || '').toLowerCase().includes(searchQuery) ||
+                                    String(l.driverName || '').toLowerCase().includes(searchQuery) ||
+                                    String(l.destination || '').toLowerCase().includes(searchQuery);
                 const matchStatus = statusFilter === 'ALL' || l.status === statusFilter;
                 
                 let matchDate = true;
@@ -6694,24 +6694,37 @@
         }
 
         function renderAll() {
-            // Pastikan seluruh koleksi tersedia sebelum renderer berjalan, termasuk
-            // ketika listener Firebase selesai lebih cepat dari pemuatan cache lokal.
-            if (!Array.isArray(window.logs)) window.logs = [];
-            if (!Array.isArray(window.vehicles)) window.vehicles = [];
-            if (!Array.isArray(window.drivers)) window.drivers = [];
-            if (!Array.isArray(window.etolls)) window.etolls = [];
-            if (!Array.isArray(window.etollLogs)) window.etollLogs = [];
-            updateDashboardStats();
-            renderMonitoringBay();
-            renderLogsTable();
-            renderFleetTable();
-            renderDriversGrid();
+            // Normalisasi koleksi sebelum renderer berjalan. Dokumen kosong/rusak
+            // tidak boleh membuat seluruh halaman gagal dirender.
+            window.logs = Array.isArray(window.logs) ? window.logs.filter(item => item && typeof item === 'object') : [];
+            window.vehicles = Array.isArray(window.vehicles) ? window.vehicles.filter(item => item && typeof item === 'object') : [];
+            window.drivers = Array.isArray(window.drivers) ? window.drivers.filter(item => item && typeof item === 'object') : [];
+            window.etolls = Array.isArray(window.etolls) ? window.etolls.filter(item => item && typeof item === 'object') : [];
+            window.etollLogs = Array.isArray(window.etollLogs) ? window.etollLogs.filter(item => item && typeof item === 'object') : [];
+
+            // Isolasi error per bagian. Satu record/renderer bermasalah tidak boleh
+            // menghentikan render bagian lain atau membuat halaman tampak kosong.
+            const renderers = [
+                ['Dashboard', updateDashboardStats],
+                ['Monitoring armada', renderMonitoringBay],
+                ['Logbook', renderLogsTable],
+                ['Master kendaraan', renderFleetTable],
+                ['Master driver', renderDriversGrid],
+                ['Rekap E-Toll', renderEtollRecapTable],
+                ['Status admin', updateAdminBadgeUI]
+            ];
+            renderers.forEach(([section, render]) => {
+                try {
+                    render();
+                } catch (error) {
+                    console.error(`GarasiKu render ${section} gagal:`, error);
+                }
+            });
+
             // Pastikan kolom Admin yang dibuat ulang oleh renderer mengikuti status login terbaru.
             document.querySelectorAll('.admin-col').forEach(el => {
                 el.classList.toggle('hidden', !isAdminLoggedIn);
             });
-            renderEtollRecapTable();
-            updateAdminBadgeUI();
             if (window.updateGlobalConnectionIndicator) window.updateGlobalConnectionIndicator();
         }
 
