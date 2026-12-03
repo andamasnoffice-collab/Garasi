@@ -1,0 +1,77 @@
+name: Validate GarasiKu Web
+
+on:
+  push:
+    branches: [main, "fix/**"]
+    paths:
+      - "index.html"
+      - ".github/workflows/web-validation.yml"
+  pull_request:
+    paths:
+      - "index.html"
+      - ".github/workflows/web-validation.yml"
+  workflow_dispatch:
+
+jobs:
+  inline-javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check inline JavaScript syntax
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import subprocess
+          import tempfile
+
+          class ScriptExtractor(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.scripts = []
+                  self.current = None
+
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "script":
+                      attrs = dict(attrs)
+                      if attrs.get("src"):
+                          self.current = None
+                          return
+                      self.current = {"module": attrs.get("type", "").lower() == "module", "parts": []}
+
+              def handle_data(self, data):
+                  if self.current is not None:
+                      self.current["parts"].append(data)
+
+              def handle_endtag(self, tag):
+                  if tag.lower() == "script" and self.current is not None:
+                      self.scripts.append(self.current)
+                      self.current = None
+
+          source = Path("index.html").read_text(encoding="utf-8")
+          parser = ScriptExtractor()
+          parser.feed(source)
+          if not parser.scripts:
+              raise SystemExit("No inline scripts found in index.html")
+
+          failures = []
+          with tempfile.TemporaryDirectory() as temp:
+              for number, script in enumerate(parser.scripts, 1):
+                  suffix = ".mjs" if script["module"] else ".js"
+                  path = Path(temp) / f"inline-{number}{suffix}"
+                  path.write_text("".join(script["parts"]), encoding="utf-8")
+                  result = subprocess.run(["node", "--check", str(path)], text=True, capture_output=True)
+                  if result.returncode:
+                      failures.append(f"Inline script {number}:\\n{result.stderr}")
+                  else:
+                      print(f"PASS: inline script {number} ({'module' if script['module'] else 'classic'})")
+          if failures:
+              print("\\n".join(failures))
+              raise SystemExit(1)
+          PY

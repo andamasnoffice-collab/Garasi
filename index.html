@@ -2098,9 +2098,18 @@
                     : 'w-2 h-2 rounded-full bg-amber-400';
                 if (label) label.innerText = isConnected ? 'Cloud Sync' : 'Cloud DB';
                 if (statusInfo) {
-                    statusInfo.innerHTML = isConnected
-                        ? `<span class="text-emerald-400 font-semibold"><i class="fa-solid fa-cloud-check mr-1"></i>${text}</span>`
-                        : `<span class="text-rose-400 font-medium"><i class="fa-solid fa-circle-exclamation mr-1"></i>${text}</span>`;
+                    // Status/error text can contain server messages. Render it as text,
+                    // never as HTML, so remote or malformed values cannot inject markup.
+                    const statusText = document.createElement('span');
+                    statusText.className = isConnected
+                        ? 'text-emerald-400 font-semibold'
+                        : 'text-rose-400 font-medium';
+                    const statusIcon = document.createElement('i');
+                    statusIcon.className = isConnected
+                        ? 'fa-solid fa-cloud-check mr-1'
+                        : 'fa-solid fa-circle-exclamation mr-1';
+                    statusText.append(statusIcon, document.createTextNode(String(text ?? '')));
+                    statusInfo.replaceChildren(statusText);
                 }
                 if (window.updateGlobalConnectionIndicator) window.updateGlobalConnectionIndicator();
             },
@@ -4015,13 +4024,20 @@
                               type === 'warning' ? 'fa-triangle-exclamation text-amber-400' :
                               'fa-circle-info text-cyan-400';
 
-            toast.innerHTML = `
-                <i class="fa-solid ${iconClass} text-base mt-0.5"></i>
-                <div class="flex-1">
-                    <h4 class="font-bold text-white">${title}</h4>
-                    <p class="text-[11px] text-slate-300 mt-0.5">${message}</p>
-                </div>
-            `;
+            // Toast content may include vehicle names, device names, or Firebase
+            // errors. Use textContent rather than interpolating values into innerHTML.
+            const icon = document.createElement('i');
+            icon.className = `fa-solid ${iconClass} text-base mt-0.5`;
+            const content = document.createElement('div');
+            content.className = 'flex-1';
+            const heading = document.createElement('h4');
+            heading.className = 'font-bold text-white';
+            heading.textContent = String(title ?? '');
+            const body = document.createElement('p');
+            body.className = 'text-[11px] text-slate-300 mt-0.5';
+            body.textContent = String(message ?? '');
+            content.append(heading, body);
+            toast.append(icon, content);
 
             container.appendChild(toast);
             requestAnimationFrame(() => toast.classList.remove('translate-y-3', 'opacity-0'));
@@ -4260,7 +4276,7 @@
                         <div class="flex items-center justify-between">
                             <div class="flex items-center space-x-1.5">
                                 ${v.unitNo ? `<span class="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-700/60 text-cyan-300 font-mono text-[10px] font-bold">#${v.unitNo}</span>` : ''}
-                                <span class="font-mono font-extrabold text-sm text-white">${v.plate}</span>
+                                <span class="font-mono font-extrabold text-sm text-white">${escapeDeviceText(v.plate)}</span>
                             </div>
                             ${isOff ?
                                 `<span class="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-400 text-[10px] font-bold"><i class="fa-solid fa-power-off mr-1"></i>OFF</span>` :
@@ -4270,17 +4286,17 @@
                                         `<span class="vehicle-status-badge px-2 py-0.5 rounded-full text-[10px] font-bold">Keluar</span>` :
                                         `<span class="vehicle-status-badge px-2 py-0.5 rounded-full text-[10px] font-bold">Di Garasi</span>`))}
                         </div>
-                        <h4 class="font-bold text-xs text-slate-200 mt-1">${v.model}</h4>
+                        <h4 class="font-bold text-xs text-slate-200 mt-1">${escapeDeviceText(v.model)}</h4>
                         <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                            <span class="px-2 py-0.5 rounded-md bg-dark-surface border border-dark-border text-cyan-300 text-[10px] font-semibold">${v.category || 'Armada'}</span>
+                            <span class="px-2 py-0.5 rounded-md bg-dark-surface border border-dark-border text-cyan-300 text-[10px] font-semibold">${escapeDeviceText(v.category || 'Armada')}</span>
                             <span class="px-2 py-0.5 rounded-md ${normalizeVehicleUsageCategory(v) === 'PIMPINAN' ? 'bg-violet-950 border border-violet-800/50 text-violet-300' : 'bg-emerald-950 border border-emerald-800/50 text-emerald-300'} text-[10px] font-semibold">${vehicleUsageLabel(v)}</span>
                             <span class="text-[11px] font-mono text-slate-400">KM: ${(v.odometer || 0).toLocaleString()}</span>
                             <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-amber-300 font-bold">${tripFreq}x Pakai</span>
                         </div>
                         ${isOut && activeTrip ? `
                             <div class="mt-2 p-2 rounded-xl bg-amber-950/40 border border-amber-800/40 text-[10px] text-amber-300 space-y-0.5">
-                                <p><strong class="text-white">Driver:</strong> ${activeTrip.driverName}</p>
-                                <p><strong class="text-white">Tujuan:</strong> ${activeTrip.destination || '-'}</p>
+                                <p><strong class="text-white">Driver:</strong> ${escapeDeviceText(activeTrip.driverName)}</p>
+                                <p><strong class="text-white">Tujuan:</strong> ${escapeDeviceText(activeTrip.destination || '-')}</p>
                             </div>
                         ` : ''}
                     </div>
@@ -4329,13 +4345,13 @@
                 card.innerHTML = `
                     <div>
                         <div class="flex items-center justify-between">
-                            <span class="font-mono font-bold text-white">${trip.plate}</span>
+                            <span class="font-mono font-bold text-white">${escapeDeviceText(trip.plate)}</span>
                             <span class="text-[10px] text-slate-400 font-mono"><i class="fa-regular fa-clock mr-1"></i>${formatTimeOnly(trip.timeOut)}</span>
                         </div>
-                        <p class="font-semibold text-xs text-slate-200">${trip.model}</p>
+                        <p class="font-semibold text-xs text-slate-200">${escapeDeviceText(trip.model)}</p>
                         <div class="mt-1 text-[11px] text-slate-300">
-                            <p><i class="fa-solid fa-user text-amber-400 mr-1"></i>${trip.driverName}</p>
-                            <p><i class="fa-solid fa-location-dot text-rose-400 mr-1"></i>${trip.destination || '-'}</p>
+                            <p><i class="fa-solid fa-user text-amber-400 mr-1"></i>${escapeDeviceText(trip.driverName)}</p>
+                            <p><i class="fa-solid fa-location-dot text-rose-400 mr-1"></i>${escapeDeviceText(trip.destination || '-')}</p>
                         </div>
                     </div>
                     <div class="pt-2 border-t border-dark-border flex items-center justify-between gap-2">
@@ -4362,14 +4378,14 @@
             readyVehicles.sort((a, b) => (a.unitNo || 999) - (b.unitNo || 999));
 
             vehSelect.innerHTML = '<option value="">-- Pilih Kendaraan Tersedia --</option>' +
-                readyVehicles.map(v => `<option value="${v.id}">[No. ${v.unitNo || '-'}] ${v.plate} - ${v.model} (${v.category || 'Armada'})</option>`).join('');
+                readyVehicles.map(v => `<option value="${v.id}">[No. ${v.unitNo || '-'}] ${escapeDeviceText(v.plate)} - ${escapeDeviceText(v.model)} (${escapeDeviceText(v.category || 'Armada')})</option>`).join('');
 
             const readyDrivers = window.drivers.filter(d => d.active !== false).sort((a,b) => {
                 const ca = a.category === 'EXECUTIVE' ? 1 : 0, cb = b.category === 'EXECUTIVE' ? 1 : 0;
                 return ca - cb || a.name.localeCompare(b.name, 'id');
             });
             drvSelect.innerHTML = '<option value="">-- Pilih Driver Dari Master --</option>' +
-                readyDrivers.map(d => `<option value="${d.id}">${d.name} - ${d.category === 'EXECUTIVE' ? 'Pimpinan' : 'Operasional'}</option>`).join('');
+                readyDrivers.map(d => `<option value="${d.id}">${escapeDeviceText(d.name)} - ${d.category === 'EXECUTIVE' ? 'Pimpinan' : 'Operasional'}</option>`).join('');
 
             document.getElementById('checkout-km-start').value = '';
             document.getElementById('checkout-destination').value = '';
@@ -4542,7 +4558,7 @@
             const activeTrips = window.logs.filter(l => l.status === 'ACTIVE');
 
             select.innerHTML = '<option value="">-- Pilih Kendaraan Yang Masuk --</option>' +
-                activeTrips.map(trip => `<option value="${trip.id}">${trip.plate} - ${trip.model} (${trip.driverName})</option>`).join('');
+                activeTrips.map(trip => `<option value="${trip.id}">${escapeDeviceText(trip.plate)} - ${escapeDeviceText(trip.model)} (${escapeDeviceText(trip.driverName)})</option>`).join('');
 
             document.getElementById('checkin-trip-summary').classList.add('hidden');
             document.getElementById('checkin-km-end').value = '';
@@ -4660,7 +4676,7 @@
                 document.getElementById('form-checkin').reset();
                 renderAll();
                 const firebaseError = window.FirebaseBridge?.lastGateWriteError || 'Firebase tidak mengonfirmasi write.';
-                showToast('Firebase Gagal Menyimpan', `${trip.plate}: ${firebaseError}`, 'warning');
+                showToast('Firebase Gagal Menyimpan', `${escapeDeviceText(trip.plate)}: ${firebaseError}`, 'warning');
                 return;
             }
 
@@ -4676,7 +4692,7 @@
             closeModal('modal-checkin');
             document.getElementById('form-checkin').reset();
             renderAll();
-            showToast("Berhasil Masuk", `${trip.plate} telah aman kembali ke garasi dan tersimpan langsung di Firebase Firestore.`, "success");
+            showToast("Berhasil Masuk", `${escapeDeviceText(trip.plate)} telah aman kembali ke garasi dan tersimpan langsung di Firebase Firestore.`, "success");
 
             if (window.telegramConfig.notifyCheckin && window.telegramConfig.botToken && window.telegramConfig.chatId) {
                 sendTelegramCheckinNotification(trip);
@@ -4719,9 +4735,9 @@
             const endDate = document.getElementById('log-filter-end-date')?.value || '';
 
             let filtered = window.logs.filter(l => {
-                const matchSearch = l.plate.toLowerCase().includes(searchQuery) ||
-                                    l.driverName.toLowerCase().includes(searchQuery) ||
-                                    (l.destination && l.destination.toLowerCase().includes(searchQuery));
+                const matchSearch = String(l.plate || '').toLowerCase().includes(searchQuery) ||
+                                    String(l.driverName || '').toLowerCase().includes(searchQuery) ||
+                                    String(l.destination || '').toLowerCase().includes(searchQuery);
                 const matchStatus = statusFilter === 'ALL' || l.status === statusFilter;
                 
                 let matchDate = true;
@@ -4746,19 +4762,19 @@
                 tr.className = "hover:bg-dark-cardHover transition";
                 tr.innerHTML = `
                     <td class="p-3 font-semibold text-white">
-                        <div class="font-mono font-bold">${log.plate}</div>
-                        <div class="text-[11px] text-slate-400 font-normal">${log.model}</div>
+                        <div class="font-mono font-bold">${escapeDeviceText(log.plate)}</div>
+                        <div class="text-[11px] text-slate-400 font-normal">${escapeDeviceText(log.model)}</div>
                     </td>
                     <td class="p-3">
-                        <div class="font-semibold text-slate-200">${log.driverName}</div>
-                        <div class="text-[10px] text-slate-400">${log.driverDept || '-'}</div>
+                        <div class="font-semibold text-slate-200">${escapeDeviceText(log.driverName)}</div>
+                        <div class="text-[10px] text-slate-400">${escapeDeviceText(log.driverDept || '-')}</div>
                     </td>
                     <td class="p-3 text-slate-300 font-mono text-[11px]">${formatDateTime(log.timeOut)}</td>
                     <td class="p-3 text-slate-300 font-mono text-[11px]">${log.timeIn ? formatDateTime(log.timeIn) : '<span class="text-amber-400 italic">Sedang keluar</span>'}</td>
                     <td class="p-3 text-slate-200">
-                        <div class="font-medium">${log.destination || '-'}</div>
-                        <div class="text-[10px] text-slate-400 truncate max-w-xs">${log.purpose || '-'}</div>
-                        ${log.notes ? `<div class="mt-1 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/40 text-[10px] text-amber-300"><i class="fa-solid fa-note-sticky mr-1"></i>${log.notes}</div>` : ''}
+                        <div class="font-medium">${escapeDeviceText(log.destination || '-')}</div>
+                        <div class="text-[10px] text-slate-400 truncate max-w-xs">${escapeDeviceText(log.purpose || '-')}</div>
+                        ${log.notes ? `<div class="mt-1 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/40 text-[10px] text-amber-300"><i class="fa-solid fa-note-sticky mr-1"></i>${escapeDeviceText(log.notes)}</div>` : ''}
                         <div class="admin-col ${isAdminLoggedIn ? '' : 'hidden'} mt-1 px-2 py-1 rounded bg-cyan-950/40 border border-cyan-900/50 text-[10px] text-cyan-200">
                             <div><i class="fa-solid fa-mobile-screen-button mr-1"></i>${escapeDeviceText(getDisplayDeviceName(log.deviceId, log.deviceName || 'Perangkat lama / belum dinamai'))}</div>
                             <div class="font-mono">Keluar: ${String(log.deviceId || '-').replace(/[&<>"']/g, '')}
@@ -4936,7 +4952,7 @@
                     onServerError: (detail) => {
                         if (!window.logs.some(l => l.id === logId)) window.logs = [log, ...window.logs];
                         renderAll();
-                        showToast('Firebase Gagal Hapus', `${log.plate}: ${detail}`, 'error');
+                        showToast('Firebase Gagal Hapus', `${escapeDeviceText(log.plate)}: ${detail}`, 'error');
                     }
                 })
                 : false;
@@ -5013,8 +5029,8 @@
 
                 tr.innerHTML = `
                     <td class="p-3 font-mono font-bold text-cyan-400">#${v.unitNo || '-'}</td>
-                    <td class="p-3 font-mono font-bold text-white">${v.plate}</td>
-                    <td class="p-3 font-semibold text-slate-200">${v.model}</td>
+                    <td class="p-3 font-mono font-bold text-white">${escapeDeviceText(v.plate)}</td>
+                    <td class="p-3 font-semibold text-slate-200">${escapeDeviceText(v.model)}</td>
                     <td class="p-3">
                         ${isAdminLoggedIn ? `
                             <select onchange="changeVehicleUsageCategory('${v.id}', this.value)" class="px-2 py-1 rounded-lg bg-dark-card border border-dark-border text-[10px] font-semibold ${normalizeVehicleUsageCategory(v) === 'PIMPINAN' ? 'text-violet-300' : 'text-emerald-300'}">
@@ -5089,7 +5105,7 @@
                     showToast('Gagal Menyimpan', 'Status kendaraan dikembalikan karena belum tersimpan ke Firebase.', 'error');
                     return;
                 }
-                showToast("Status Diperbarui", `${v.plate} berstatus ${v.active ? 'ON (Aktif)' : 'OFF (Nonaktif)'} dan tersimpan di cloud.`, "success");
+                showToast("Status Diperbarui", `${escapeDeviceText(v.plate)} berstatus ${v.active ? 'ON (Aktif)' : 'OFF (Nonaktif)'} dan tersimpan di cloud.`, "success");
             });
         }
 
@@ -5111,7 +5127,7 @@
                     showToast('Gagal Menyimpan', 'Kondisi kendaraan dikembalikan karena belum tersimpan ke Firebase.', 'error');
                     return;
                 }
-                showToast("Kondisi Diperbarui", `${v.plate} kini: ${v.operational ? 'Siap Jalan' : 'Dalam Perbaikan'} dan tersimpan di cloud.`, "success");
+                showToast("Kondisi Diperbarui", `${escapeDeviceText(v.plate)} kini: ${v.operational ? 'Siap Jalan' : 'Dalam Perbaikan'} dan tersimpan di cloud.`, "success");
             });
         }
 
@@ -5133,7 +5149,7 @@
                     showToast('Gagal Menyimpan', 'Kategori kendaraan dikembalikan karena belum tersimpan ke Firebase.', 'error');
                     return;
                 }
-                showToast('Kategori Mobil Diperbarui', `${v.plate} sekarang kategori ${vehicleUsageLabel(v)} dan tersimpan di cloud.`, 'success');
+                showToast('Kategori Mobil Diperbarui', `${escapeDeviceText(v.plate)} sekarang kategori ${vehicleUsageLabel(v)} dan tersimpan di cloud.`, 'success');
             });
         }
 
@@ -5173,7 +5189,7 @@
                 card.innerHTML = `
                     <div>
                         <div class="flex items-center justify-between">
-                            <h4 class="font-bold text-sm text-white">${d.name}</h4>
+                            <h4 class="font-bold text-sm text-white">${escapeDeviceText(d.name)}</h4>
                             <span class="px-2 py-0.5 rounded-md bg-indigo-950 border border-indigo-800 text-indigo-300 text-[10px] font-bold"><i class="fa-solid fa-database mr-1"></i>GarasiKu</span>
                         </div>
                         <div class="mt-1 flex items-center space-x-1.5">
@@ -5182,11 +5198,11 @@
                                 ${isExecutive ? 'Driver Pimpinan' : 'Driver Operasional'}
                             </span>
                         </div>
-                        <p class="text-xs text-slate-400 mt-2"><i class="fa-solid fa-phone mr-1.5 text-slate-500"></i>${d.phone || 'Nomor kontak belum diisi'} <span class="mx-1 text-slate-600">•</span>${d.sim || 'SIM belum diisi'}</p>
+                        <p class="text-xs text-slate-400 mt-2"><i class="fa-solid fa-phone mr-1.5 text-slate-500"></i>${escapeDeviceText(d.phone || 'Nomor kontak belum diisi')} <span class="mx-1 text-slate-600">•</span>${escapeDeviceText(d.sim || 'SIM belum diisi')}</p>
                         <div class="mt-2.5">
                             ${activeTrip ? `
                                 <div class="p-2 rounded-xl bg-amber-950/40 border border-amber-800/40 text-amber-300 text-[11px] font-semibold">
-                                    <i class="fa-solid fa-car-side mr-1"></i>Membawa: <span class="text-white">${activeTrip.plate}</span>
+                                    <i class="fa-solid fa-car-side mr-1"></i>Membawa: <span class="text-white">${escapeDeviceText(activeTrip.plate)}</span>
                                 </div>
                             ` : (isAdminLoggedIn ? `
                                 <button onclick="toggleDriverActive('${d.id}')" class="px-2.5 py-1 rounded-full text-[10px] font-bold transition flex items-center space-x-1.5 ${
@@ -5226,7 +5242,7 @@
                 try {
                     await window.FirebaseBridge.saveDriverMaster({ ...d, active: !previous });
                     d.active = !previous; renderAll();
-                    showToast("Status Pengemudi", `${d.name} kini ${d.active ? 'ON (Aktif)' : 'OFF (Cuti)'}.`, "success");
+                    showToast("Status Pengemudi", `${escapeDeviceText(d.name)} kini ${d.active ? 'ON (Aktif)' : 'OFF (Cuti)'}.`, "success");
                 } catch (error) { showToast('Gagal Menyimpan Driver', error.message || 'Periksa koneksi Firebase.', 'error'); }
             });
         }
@@ -5274,11 +5290,11 @@
             if (!d) return;
             const activeTrip = window.logs.find(l => l.driverId === d.id && l.status === 'ACTIVE');
             if (activeTrip) { showToast('Tidak Dapat Menghapus', 'Driver masih tercatat sedang bertugas. Selesaikan perjalanan terlebih dahulu.', 'warning'); return; }
-            if (!confirm(`Hapus driver "${d.name}" dari database GarasiKu? Riwayat logbook lama tidak ikut dihapus.`)) return;
+            if (!confirm(`Hapus driver "${escapeDeviceText(d.name)}" dari database GarasiKu? Riwayat logbook lama tidak ikut dihapus.`)) return;
             try {
                 await window.FirebaseBridge.deleteDriverMaster(id);
                 window.drivers = window.drivers.filter(item => item.id !== id);
-                renderAll(); showToast('Driver Dihapus', `${d.name} dihapus dari master driver GarasiKu.`, 'success');
+                renderAll(); showToast('Driver Dihapus', `${escapeDeviceText(d.name)} dihapus dari master driver GarasiKu.`, 'success');
             } catch (error) { showToast('Gagal Menghapus Driver', error.message || 'Periksa koneksi Firebase.', 'error'); }
         }
 
@@ -5347,7 +5363,7 @@
                 }
                 renderAll();
                 openStatDetail('etoll');
-                showToast("Status Kartu", `${card.name} kini ${card.active ? 'ON (Aktif)' : 'OFF (Nonaktif)'}.`, "success");
+                showToast("Status Kartu", `${escapeDeviceText(card.name)} kini ${card.active ? 'ON (Aktif)' : 'OFF (Nonaktif)'}.`, "success");
             });
         }
 
@@ -5379,7 +5395,7 @@
                 closeModal('modal-edit-etoll');
                 openStatDetail('etoll');
                 renderAll();
-                showToast("Kartu Diperbarui", `${card.name} berhasil disimpan.`, "success");
+                showToast("Kartu Diperbarui", `${escapeDeviceText(card.name)} berhasil disimpan.`, "success");
             }
         }
 
@@ -5443,14 +5459,14 @@
             if (!card) return;
 
             document.getElementById('borrow-etoll-id').value = card.id;
-            document.getElementById('borrow-etoll-card-info').innerText = `${card.name} - Saldo: Rp ${(Number(card.balance) || 0).toLocaleString('id-ID')}`;
+            document.getElementById('borrow-etoll-card-info').innerText = `${escapeDeviceText(card.name)} - Saldo: Rp ${(Number(card.balance) || 0).toLocaleString('id-ID')}`;
             document.getElementById('borrow-driver-custom').value = '';
 
             const selectEl = document.getElementById('borrow-driver-select');
             selectEl.innerHTML = '<option value="">-- Pilih Driver Master --</option>' +
                 window.drivers.filter(d => d.active !== false && !findEtollHeldByDriver(d.name))
                     .sort((a,b) => (a.category === 'EXECUTIVE' ? 1 : 0) - (b.category === 'EXECUTIVE' ? 1 : 0) || a.name.localeCompare(b.name, 'id'))
-                    .map(d => `<option value="${d.name}">${d.name} - ${d.category === 'EXECUTIVE' ? 'Pimpinan' : 'Operasional'}</option>`).join('');
+                    .map(d => `<option value="${escapeDeviceText(d.name)}">${escapeDeviceText(d.name)} - ${d.category === 'EXECUTIVE' ? 'Pimpinan' : 'Operasional'}</option>`).join('');
 
             openModal('modal-borrow-etoll');
         }
@@ -5520,7 +5536,7 @@
                 closeModal('modal-borrow-etoll');
                 openStatDetail('etoll');
                 renderAll();
-                showToast("Kartu Diserahkan", `${card.name} dibawa oleh ${holder}.`, "success");
+                showToast("Kartu Diserahkan", `${escapeDeviceText(card.name)} dibawa oleh ${holder}.`, "success");
 
                 if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
                     sendTelegramEtollBorrowNotification(card, holder);
@@ -5604,7 +5620,7 @@
                 closeModal('modal-return-etoll');
                 openStatDetail('etoll');
                 renderAll();
-                showToast("Kartu Dikembalikan", `${card.name} telah kembali di pool garasi.`, "success");
+                showToast("Kartu Dikembalikan", `${escapeDeviceText(card.name)} telah kembali di pool garasi.`, "success");
 
                 if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
                     sendTelegramEtollReturnNotification(card, oldHolder, oldBal, newBal, spent);
@@ -5638,7 +5654,7 @@
             drvSelect.innerHTML = '<option value="">-- Pilih Driver Baru --</option>' +
                 window.drivers.filter(d => d.active !== false && d.name !== card.holderName && !findEtollHeldByDriver(d.name, card.id))
                     .sort((a,b) => (a.category === 'EXECUTIVE' ? 1 : 0) - (b.category === 'EXECUTIVE' ? 1 : 0) || a.name.localeCompare(b.name, 'id'))
-                    .map(d => `<option value="${d.name}">${d.name} - ${d.category === 'EXECUTIVE' ? 'Pimpinan' : 'Operasional'}</option>`).join('');
+                    .map(d => `<option value="${escapeDeviceText(d.name)}">${escapeDeviceText(d.name)} - ${d.category === 'EXECUTIVE' ? 'Pimpinan' : 'Operasional'}</option>`).join('');
 
             const cardSelect = document.getElementById('swap-select-new-card');
             const poolCards = window.etolls.filter(e => e.status === 'AVAILABLE' && e.active !== false && e.id !== card.id);
@@ -5727,7 +5743,7 @@
                 const newRecap = {
                     id: `ETL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                     etollId: card.id,
-                    cardName: `${card.name} [OFF] ⇄ ${reserveCard.name} [ON]`,
+                    cardName: `${escapeDeviceText(card.name)} [OFF] ⇄ ${reserveCard.name} [ON]`,
                     action: 'SWAP',
                     holderName: wasBorrowed ? oldHolder : 'Pool Garasi',
                     balanceStart: oldBal,
@@ -5738,7 +5754,7 @@
                     ...getGarasikuDeviceMeta()
                 };
                 window.etollLogs.unshift(newRecap);
-                showToast("Kartu Ditukar", `${card.name} kini OFF, ${reserveCard.name} kini ON.`, "success");
+                showToast("Kartu Ditukar", `${escapeDeviceText(card.name)} kini OFF, ${reserveCard.name} kini ON.`, "success");
 
                 if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
                     const lines = `🎴 <b>Tukar:</b> <code>${escapeTg(card.name)}</code> [OFF] ⇄ <code>${escapeTg(reserveCard.name)}</code> [ON]\n` +
@@ -5785,7 +5801,7 @@
                     ...getGarasikuDeviceMeta()
                 };
                 window.etollLogs.unshift(newRecap);
-                showToast("Kartu Dioper", `${card.name} telah dioper ke ${newHolder}.`, "success");
+                showToast("Kartu Dioper", `${escapeDeviceText(card.name)} telah dioper ke ${newHolder}.`, "success");
 
                 if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
                     const lines = `🏷 <b>Kartu:</b> <code>${escapeTg(card.name)}</code>\n` +
@@ -5821,7 +5837,7 @@
                 const newRecap = {
                     id: `ETL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
                     etollId: card.id,
-                    cardName: `${card.name} ➔ ${newCard.name}`,
+                    cardName: `${escapeDeviceText(card.name)} ➔ ${newCard.name}`,
                     action: 'SWAP',
                     holderName: oldHolder,
                     balanceStart: oldBal,
@@ -5832,7 +5848,7 @@
                     ...getGarasikuDeviceMeta()
                 };
                 window.etollLogs.unshift(newRecap);
-                showToast("Kartu Ditukar", `${card.name} diganti dengan ${newCard.name} untuk ${oldHolder}.`, "success");
+                showToast("Kartu Ditukar", `${escapeDeviceText(card.name)} diganti dengan ${newCard.name} untuk ${oldHolder}.`, "success");
 
                 if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
                     const lines = `🎴 <b>Kartu Lama (Kembali):</b> <code>${escapeTg(card.name)}</code> (Sisa Rp ${card.balance.toLocaleString('id-ID')})\n` +
@@ -6181,16 +6197,16 @@
 
             const container = document.getElementById('ticket-content');
             const signEl = document.getElementById('ticket-driver-sign');
-            if (signEl) signEl.innerText = `( ${trip.driverName} )`;
+            if (signEl) signEl.innerText = `( ${escapeDeviceText(trip.driverName)} )`;
 
             if (container) {
                 container.innerHTML = `
                     <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">ID Tiket:</span><strong class="font-mono text-white">${trip.id}</strong></div>
-                    <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Armada:</span><strong class="font-mono text-cyan-300">${trip.plate} (${trip.model})</strong></div>
-                    <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Pengemudi:</span><strong class="text-white">${trip.driverName}</strong></div>
+                    <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Armada:</span><strong class="font-mono text-cyan-300">${escapeDeviceText(trip.plate)} (${escapeDeviceText(trip.model)})</strong></div>
+                    <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Pengemudi:</span><strong class="text-white">${escapeDeviceText(trip.driverName)}</strong></div>
                     <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Jam Keluar:</span><span class="font-mono text-white">${formatDateTime(trip.timeOut)}</span></div>
                     <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Jam Masuk:</span><span class="font-mono text-white">${trip.timeIn ? formatDateTime(trip.timeIn) : 'Belum Kembali'}</span></div>
-                    <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Tujuan:</span><span class="text-white">${trip.destination || '-'}</span></div>
+                    <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Tujuan:</span><span class="text-white">${escapeDeviceText(trip.destination || '-')}</span></div>
                     <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Keperluan:</span><span class="text-white">${trip.purpose || '-'}</span></div>
                     <div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Odometer:</span><span class="font-mono text-white">${trip.kmStart || 0} KM &rarr; ${trip.kmEnd ? trip.kmEnd + ' KM' : '...'} (${trip.distance !== null && trip.distance !== undefined ? trip.distance + ' KM' : '-'})</span></div>
                     ${trip.notes ? `<div class="flex justify-between py-1 border-b border-dark-border"><span class="text-slate-400">Catatan:</span><span class="text-amber-300 font-medium">${trip.notes}</span></div>` : ''}
@@ -6252,10 +6268,10 @@
                     card.innerHTML = `
                         <div>
                             <div class="flex items-center space-x-2">
-                                <span class="font-mono font-bold text-white">${v.plate}</span>
-                                <span class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 text-[10px] font-semibold">${v.category || 'Armada'}</span>
+                                <span class="font-mono font-bold text-white">${escapeDeviceText(v.plate)}</span>
+                                <span class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 text-[10px] font-semibold">${escapeDeviceText(v.category || 'Armada')}</span>
                             </div>
-                            <p class="text-slate-300 text-xs mt-0.5">${v.model}</p>
+                            <p class="text-slate-300 text-xs mt-0.5">${escapeDeviceText(v.model)}</p>
                             <p class="text-[11px] text-slate-400 font-mono">KM: ${(v.odometer || 0).toLocaleString()} | ${getTripCountForVehicle(v.id, v.plate)}x Pakai</p>
                         </div>
                     `;
@@ -6338,7 +6354,7 @@
                                 <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-950 text-amber-300 border border-amber-800/60">KELUAR</span>
                             </div>
                             <p class="text-xs text-slate-300 mt-0.5">${log.model || 'Armada'} · Driver: ${log.driverName || '-'}</p>
-                            <p class="text-[11px] text-slate-400">${log.destination || '-'} · Keluar ${formatTimeOnly(log.timeOut)}</p>
+                            <p class="text-[11px] text-slate-400">${escapeDeviceText(log.destination || '-')} · Keluar ${formatTimeOnly(log.timeOut)}</p>
                         </div>
                         <button onclick="openQuickCheckin('${log.id}')" class="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
                             Masuk
@@ -6386,15 +6402,15 @@
                     el.innerHTML = `
                         <div class="space-y-1">
                             <div class="flex items-center space-x-2">
-                                <span class="font-mono font-black text-white etoll-card-name-fix51 text-4xl sm:text-5xl lg:text-6xl leading-none tracking-[0.16em] drop-shadow-[0_0_10px_rgba(255,255,255,0.18)] min-w-[7rem] sm:min-w-[8.5rem] inline-block">${card.name}</span>
-                                <span class="px-2 py-0.5 rounded-md bg-rose-950 border border-rose-800/60 text-rose-300 text-[10px] font-semibold">${card.bank || 'E-Toll'}</span>
+                                <span class="font-mono font-black text-white etoll-card-name-fix51 text-4xl sm:text-5xl lg:text-6xl leading-none tracking-[0.16em] drop-shadow-[0_0_10px_rgba(255,255,255,0.18)] min-w-[7rem] sm:min-w-[8.5rem] inline-block">${escapeDeviceText(card.name)}</span>
+                                <span class="px-2 py-0.5 rounded-md bg-rose-950 border border-rose-800/60 text-rose-300 text-[10px] font-semibold">${escapeDeviceText(card.bank || 'E-Toll')}</span>
                                 ${isOff ? '<span class="etoll-status-off px-2 py-0.5 rounded-md text-[10px] font-bold">OFF (Nonaktif)</span>' :
-                                  (isBorrowed ? `<span class="etoll-status-borrowed px-2 py-0.5 rounded-md text-[10px] font-bold"><i class="fa-solid fa-user mr-1"></i>${card.holderName}</span>` :
+                                  (isBorrowed ? `<span class="etoll-status-borrowed px-2 py-0.5 rounded-md text-[10px] font-bold"><i class="fa-solid fa-user mr-1"></i>${escapeDeviceText(card.holderName)}</span>` :
                                   '<span class="etoll-status-available px-2 py-0.5 rounded-md text-[10px] font-bold">Di Garasi • SIAP</span>')}
                             </div>
                             <div class="flex items-center space-x-3 text-[11px] text-slate-400">
                                 <span>Total Isi Bulan Ini: <strong class="text-emerald-300 font-mono font-bold">${card.monthlyTopupTotal == null ? 'Belum tersinkron' : 'Rp ' + Number(card.monthlyTopupTotal || 0).toLocaleString('id-ID')}</strong></span>
-                                <span>No: <code class="font-mono text-slate-300">${card.cardNo || '-'}</code></span>
+                                <span>No: <code class="font-mono text-slate-300">${escapeDeviceText(card.cardNo || '-')}</code></span>
                             </div>
                         </div>
                         <div class="flex flex-wrap items-center gap-1.5 self-end sm:self-center">
@@ -6678,24 +6694,37 @@
         }
 
         function renderAll() {
-            // Pastikan seluruh koleksi tersedia sebelum renderer berjalan, termasuk
-            // ketika listener Firebase selesai lebih cepat dari pemuatan cache lokal.
-            if (!Array.isArray(window.logs)) window.logs = [];
-            if (!Array.isArray(window.vehicles)) window.vehicles = [];
-            if (!Array.isArray(window.drivers)) window.drivers = [];
-            if (!Array.isArray(window.etolls)) window.etolls = [];
-            if (!Array.isArray(window.etollLogs)) window.etollLogs = [];
-            updateDashboardStats();
-            renderMonitoringBay();
-            renderLogsTable();
-            renderFleetTable();
-            renderDriversGrid();
+            // Normalisasi koleksi sebelum renderer berjalan. Dokumen kosong/rusak
+            // tidak boleh membuat seluruh halaman gagal dirender.
+            window.logs = Array.isArray(window.logs) ? window.logs.filter(item => item && typeof item === 'object') : [];
+            window.vehicles = Array.isArray(window.vehicles) ? window.vehicles.filter(item => item && typeof item === 'object') : [];
+            window.drivers = Array.isArray(window.drivers) ? window.drivers.filter(item => item && typeof item === 'object') : [];
+            window.etolls = Array.isArray(window.etolls) ? window.etolls.filter(item => item && typeof item === 'object') : [];
+            window.etollLogs = Array.isArray(window.etollLogs) ? window.etollLogs.filter(item => item && typeof item === 'object') : [];
+
+            // Isolasi error per bagian. Satu record/renderer bermasalah tidak boleh
+            // menghentikan render bagian lain atau membuat halaman tampak kosong.
+            const renderers = [
+                ['Dashboard', updateDashboardStats],
+                ['Monitoring armada', renderMonitoringBay],
+                ['Logbook', renderLogsTable],
+                ['Master kendaraan', renderFleetTable],
+                ['Master driver', renderDriversGrid],
+                ['Rekap E-Toll', renderEtollRecapTable],
+                ['Status admin', updateAdminBadgeUI]
+            ];
+            renderers.forEach(([section, render]) => {
+                try {
+                    render();
+                } catch (error) {
+                    console.error(`GarasiKu render ${section} gagal:`, error);
+                }
+            });
+
             // Pastikan kolom Admin yang dibuat ulang oleh renderer mengikuti status login terbaru.
             document.querySelectorAll('.admin-col').forEach(el => {
                 el.classList.toggle('hidden', !isAdminLoggedIn);
             });
-            renderEtollRecapTable();
-            updateAdminBadgeUI();
             if (window.updateGlobalConnectionIndicator) window.updateGlobalConnectionIndicator();
         }
 
