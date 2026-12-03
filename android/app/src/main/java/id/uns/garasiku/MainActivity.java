@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
   createNotificationChannel();
   if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},5201);
-  FirebaseMessaging.getInstance().getToken().addOnCompleteListener(t->{if(t.isSuccessful()){String token=t.getResult();getSharedPreferences("garasiku_fcm",MODE_PRIVATE).edit().putString("fcm_token",token).apply();Log.i("GarasiKuFCM","FCM token ready: "+token);}else Log.w("GarasiKuFCM","Token error",t.getException());});
+  FirebaseMessaging.getInstance().getToken().addOnCompleteListener(t->{if(t.isSuccessful()){String token=t.getResult();getSharedPreferences("garasiku_fcm",MODE_PRIVATE).edit().putString("fcm_token",token).apply();Log.i("GarasiKuFCM","FCM token registered locally.");}else Log.w("GarasiKuFCM","Token error",t.getException());});
   buildLayout(); configureWebView(); if(state==null) openNotificationOrHome(getIntent()); else webView.restoreState(state);
  }
  private void createNotificationChannel(){if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel("garasiku_updates","Notifikasi Garasi UNS",NotificationManager.IMPORTANCE_HIGH);c.setDescription("Informasi aktivitas kendaraan dan E-Toll");getSystemService(NotificationManager.class).createNotificationChannel(c);}}
