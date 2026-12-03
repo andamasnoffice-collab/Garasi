@@ -5335,14 +5335,15 @@
             requireAdminAction(async () => {
                 const previousActive = card.active !== false;
                 card.active = !previousActive;
-                const cloudSaved = await saveToStorage();
-                if (cloudSaved === false) {
-                    // Revert UI/cache when cloud write fails; don't show a false ON/OFF success.
+                try {
+                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' });
+                    await saveToStorage();
+                } catch (error) {
                     card.active = previousActive;
                     try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls || [])); } catch (e) {}
                     renderAll();
                     openStatDetail('etoll');
-                    showToast('Sinkronisasi Gagal', 'Status kartu dikembalikan karena perubahan belum tersimpan ke Firebase.', 'error');
+                    showToast('Gagal Menyimpan Status', error?.message || 'Firebase belum mengonfirmasi perubahan.', 'error');
                     return;
                 }
                 renderAll();
@@ -5371,15 +5372,23 @@
                 }
                 // Nama kartu tidak diedit manual; selalu mengikuti 4 digit terakhir nomor kartu.
                 const normalizedCardNo = String(card.cardNo || '').replace(/\D/g, '');
+                const previousBalance = Number(card.balance) || 0;
                 card.name = normalizedCardNo.length >= 4 ? normalizedCardNo.slice(-4) : (card.name || '');
                 card.balance = balance;
 
-                const cloudSaved = await saveToStorage();
-                if (cloudSaved === false) { showToast('Sinkronisasi Belum Berhasil', 'Perubahan belum terkonfirmasi di cloud. Periksa koneksi Firebase sebelum melanjutkan.', 'error'); }
+                try {
+                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' });
+                    await saveToStorage();
+                } catch (error) {
+                    card.balance = previousBalance;
+                    try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls || [])); } catch (e) {}
+                    showToast('Gagal Menyimpan Kartu', error?.message || 'Firebase belum mengonfirmasi perubahan.', 'error');
+                    return;
+                }
                 closeModal('modal-edit-etoll');
                 openStatDetail('etoll');
                 renderAll();
-                showToast("Kartu Diperbarui", `${escapeDeviceText(card.name)} berhasil disimpan.`, "success");
+                showToast("Kartu Diperbarui", `${escapeDeviceText(card.name)} berhasil disimpan di Firebase.`, "success");
             }
         }
 
