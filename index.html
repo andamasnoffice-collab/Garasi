@@ -1961,7 +1961,7 @@
 
             // Simpan status satu kartu lewat transaksi Firestore. Didefinisikan di dalam
             // module agar doc/runTransaction yang di-import memang berada dalam scope.
-            async saveEtollCardState(key, stateItem, guard = {}) {
+            async saveEtollCardState(key, stateItem, guard = {}, logEntry = null) {
                 if (!this.db || !this.currentUser) throw new Error('Firebase belum siap atau pengguna belum login');
                 const safeKey = String(key || '').trim();
                 if (!safeKey) throw new Error('ID kartu E-Toll kosong');
@@ -1984,10 +1984,23 @@
                     if (stateItem.status === 'BORROWED' && currentStatus === 'BORROWED') {
                         throw new Error('Kartu sudah berstatus dipinjam di Firebase. Hindari transaksi ganda.');
                     }
-                    tx.set(ref, {
+                    const patch = {
                         etollState: { ...latestState, [safeKey]: { ...stateItem, updatedAt: new Date().toISOString() } },
                         updatedAt: new Date().toISOString()
-                    }, { merge: true });
+                    };
+                    if (logEntry && this.etollLogsSplitEnabled) {
+                        const logRef = this.etollLogRef(logEntry.id);
+                        if (!logRef) throw new Error('Referensi penyimpanan riwayat E-Toll tidak tersedia');
+                        tx.set(logRef, { ...logEntry, id: String(logEntry.id) }, { merge: false });
+                    } else if (logEntry) {
+                        const logs = Array.isArray(latest.etollLogs) ? latest.etollLogs : [];
+                        const logId = String(logEntry.id || logEntry.logId || '');
+                        if (!logId) throw new Error('ID riwayat E-Toll kosong');
+                        if (!logs.some(item => String(item?.id || item?.logId || '') === logId)) {
+                            patch.etollLogs = [...logs, { ...logEntry, id: logId }];
+                        }
+                    }
+                    tx.set(ref, patch, { merge: true });
                 });
                 return true;
             },
@@ -5336,7 +5349,7 @@
                 const previousActive = card.active !== false;
                 card.active = !previousActive;
                 try {
-                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' });
+                    await persistEtollCardState(card, { expectedStatus: 'AVAILABLE' }, newRecap);
                     await saveToStorage();
                 } catch (error) {
                     card.active = previousActive;
@@ -5411,7 +5424,7 @@
 
         // FIX: tulis status satu kartu secara atomik terlebih dahulu. Jangan menunggu
         // push state umum yang dapat memakai baseline/cache perangkat yang sudah usang.
-        async function persistEtollCardState(card, guard = {}) {
+        async function persistEtollCardState(card, guard = {}, logEntry = null) {
             const bridge = window.FirebaseBridge;
             if (!bridge?.db || !bridge?.currentUser || !card) throw new Error('Firebase belum siap atau pengguna belum login');
             const key = String(card.sourceCardId || card.cardNo || card.id || '').trim();
@@ -5426,7 +5439,7 @@
                 updatedAt: new Date().toISOString()
             };
             if (typeof bridge.saveEtollCardState !== 'function') throw new Error('Modul penyimpanan e-Toll belum siap');
-            await bridge.saveEtollCardState(key, stateItem, guard);
+            await bridge.saveEtollCardState(key, stateItem, guard, logEntry);
             bridge.stateBaseline = bridge.stateBaseline || {};
             bridge.stateBaseline.etollState = { ...(bridge.stateBaseline.etollState || {}), [key]: stateItem };
             window.cloudEtollState = { ...(window.cloudEtollState || {}), [key]: stateItem };
@@ -5597,7 +5610,7 @@
                     // Status kartu sudah dikonfirmasi melalui transaksi Firestore di atas.
                     // Simpan cache/riwayat sebagai langkah pendukung; kegagalan sinkronisasi
                     // umum tidak boleh membatalkan status kartu yang sudah berhasil ditulis.
-                    await persistEtollCardState(card, { expectedStatus: 'BORROWED', expectedHolder: oldHolder });
+                    await persistEtollCardState(card, { expectedStatus: 'BORROWED', expectedHolder: oldHolder }, newRecap);
                     try {
                         await saveToStorage();
                     } catch (supportErr) {
