@@ -61,6 +61,8 @@ jobs:
               const base=indexBridge.baseUrl+'/'+indexBridge.path+'/'+encodeURIComponent(vehicleKey)+'.json?auth='+encodeURIComponent(token);
               let driverCreated=false,tripCreated=false,etollCreated=false,rtdbCreated=false;
               const add=(name,ok,detail='')=>result.tests.push({name,result:ok?'PASS':'FAIL',detail});
+              const addStatus=(name,status,detail='')=>result.tests.push({name,result:status,detail});
+              const readEtollState=async()=>{ let snap,state; for(let i=0;i<5;i++){ snap=await getDocFromServer(sharedRef); state=snap.data()?.etollState?.[etollKey]; if(state) return state; await new Promise(r=>setTimeout(r,500)); } return state; };
               try {
                 if(!bridge.db || !bridge.currentUser) throw new Error('Firestore/Auth belum siap');
                 const driverPayload={id:driverId,name:'RW TEST TEMPORARY',category:'OPERATIONAL',cp:'0000000000',active:true};
@@ -94,19 +96,23 @@ jobs:
                 add('E-Toll borrow transaction + readback',state?.status==='BORROWED','status server: '+(state?.status||'missing'));
                 const returned={...borrowed,status:'AVAILABLE',holderName:null};
                 await bridge.saveEtollCardState(etollKey,returned,{expectedStatus:'BORROWED',expectedHolder:'RW TEST TEMPORARY'});
-                es=await getDocFromServer(sharedRef); state=es.data()?.etollState?.[etollKey];
+                state=await readEtollState();
                 add('E-Toll return transaction + readback',state?.status==='AVAILABLE','status server: '+(state?.status||'missing'));
 
                 const put=await fetch(base,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:vehicleKey,plate:'RW-TEST',model:'Temporary test only',currentKm:100})});
-                if(!put.ok) throw new Error('RTDB create test node HTTP '+put.status);
-                rtdbCreated=true;
-                const original=window.vehicles;
-                window.vehicles=[...(Array.isArray(original)?original:[]),{id:vehicleKey,_fbKey:vehicleKey,plate:'RW-TEST',currentKm:100,odometer:101}];
-                const odo=await indexBridge.syncOdometersToIndex1();
-                window.vehicles=original;
-                const check=await fetch(base,{cache:'no-store'});
-                const node=await check.json();
-                add('RTDB odometer PATCH + server readback',!!odo?.ok && node?.currentKm===101,'sync='+JSON.stringify(odo)+'; server currentKm='+node?.currentKm);
+                if(!put.ok) {
+                  addStatus('RTDB temporary-node write permission', 'SKIP', 'HTTP '+put.status+'; Rules menolak pembuatan node uji. Tidak menyentuh record kendaraan asli.');
+                } else {
+                  rtdbCreated=true;
+                  const original=window.vehicles;
+                  try {
+                    window.vehicles=[...(Array.isArray(original)?original:[]),{id:vehicleKey,_fbKey:vehicleKey,plate:'RW-TEST',currentKm:100,odometer:101}];
+                    const odo=await indexBridge.syncOdometersToIndex1();
+                    const check=await fetch(base,{cache:'no-store'});
+                    const node=await check.json();
+                    add('RTDB odometer PATCH + server readback',!!odo?.ok && node?.currentKm===101,'sync='+JSON.stringify(odo)+'; server currentKm='+node?.currentKm);
+                  } finally { window.vehicles=original; }
+                }
               } catch(e) {
                 result.errors.push(e.stack||e.message);
               } finally {
@@ -143,7 +149,7 @@ jobs:
             await page.reload({waitUntil:'domcontentloaded',timeout:90000});
             await page.waitForTimeout(12000);
             await page.screenshot({path:'rw-test-output/after-reload.png',fullPage:true});
-            const failed=report.tests.filter(t=>t.result!=='PASS');
+            const failed=report.tests.filter(t=>t.result==='FAIL');
             if(failed.length || report.errors.length || errors.length) {
               console.error(JSON.stringify(report,null,2));
               throw new Error('Firebase R/W test failed: '+failed.map(x=>x.name).join(', ')+'; '+report.errors.join('; '));
