@@ -1,0 +1,162 @@
+name: GarasiKu Real Firebase R-W Stability Test
+
+on:
+  push:
+    branches: ["fix/android-emulator-smoke"]
+    paths:
+      - ".github/workflows/garasiku-rw-stability-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firebase-rw-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y
+          npm install --save-dev playwright
+          npx playwright install --with-deps chromium
+      - name: Run temporary read-write tests against deployed app
+        env:
+          TARGET_URL: https://andamasnoffice-collab.github.io/Garasi/
+        run: |
+          mkdir -p rw-test-output
+          cat > rw-test.cjs <<'JS'
+          const { chromium, devices } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({headless:true});
+            const context = await browser.newContext({...devices['Pixel 7'], locale:'id-ID', timezoneId:'Asia/Jakarta'});
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', e => errors.push(e.message));
+            page.on('console', m => { if (m.type()==='error') errors.push(m.text()); });
+            const response = await page.goto(process.env.TARGET_URL,{waitUntil:'domcontentloaded',timeout:90000});
+            if (!response || !response.ok()) throw new Error('HTTP halaman gagal: '+(response?.status() ?? 'no response'));
+            await page.waitForFunction(() => window.FirebaseBridge?.db && window.FirebaseBridge?.currentUser, null, {timeout:90000});
+            await page.waitForTimeout(18000);
+
+            const report = {target:process.env.TARGET_URL,startedAt:new Date().toISOString(),tests:[],cleanup:[],browserErrors:[]};
+            const test = (name,ok,detail='') => report.tests.push({name,result:ok?'PASS':'FAIL',detail});
+            const outcome = await page.evaluate(async () => {
+              const result={tests:[],cleanup:[],errors:[]};
+              const id='RWTEST-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
+              const bridge=window.FirebaseBridge;
+              const sdk=await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js');
+              const {doc,collection,getDocFromServer,deleteDoc,runTransaction,deleteField}=sdk;
+              const sharedRef=doc(bridge.db,'garasiku_fleet','shared_state');
+              const driverId=id+'-DRIVER';
+              const tripId=id+'-TRIP';
+              const etollKey=id+'-ETOLL';
+              const vehicleKey='__'+id.replace(/[^A-Za-z0-9_-]/g,'_');
+              const indexBridge=window.Index1MasterBridge;
+              const token=await indexBridge.getReadWriteToken();
+              const base=indexBridge.baseUrl+'/'+indexBridge.path+'/'+encodeURIComponent(vehicleKey)+'.json?auth='+encodeURIComponent(token);
+              let driverCreated=false,tripCreated=false,etollCreated=false,rtdbCreated=false;
+              const add=(name,ok,detail='')=>result.tests.push({name,result:ok?'PASS':'FAIL',detail});
+              try {
+                if(!bridge.db || !bridge.currentUser) throw new Error('Firestore/Auth belum siap');
+                const driverPayload={id:driverId,name:'RW TEST TEMPORARY',category:'OPERATIONAL',cp:'0000000000',active:true};
+                await bridge.saveDriverMaster(driverPayload); driverCreated=true;
+                let ds=await getDocFromServer(doc(bridge.driverMasterCollection(),driverId));
+                add('Driver create + server readback',ds.exists() && ds.data().name===driverPayload.name,ds.exists()?'dokumen ditemukan di server':'dokumen tidak ditemukan');
+                await bridge.saveDriverMaster({...driverPayload,name:'RW TEST EDITED'});
+                ds=await getDocFromServer(doc(bridge.driverMasterCollection(),driverId));
+                add('Driver edit + server readback',ds.exists() && ds.data().name==='RW TEST EDITED','nilai hasil baca server: '+(ds.data()?.name||'missing'));
+                await bridge.deleteDriverMaster(driverId);
+                driverCreated=false;
+                ds=await getDocFromServer(doc(bridge.driverMasterCollection(),driverId));
+                add('Driver delete + server readback',!ds.exists(),ds.exists()?'dokumen masih ada':'dokumen sudah tidak ada');
+
+                const now=new Date().toISOString();
+                const active={id:tripId,vehicleId:id+'-VEHICLE',driverId:id+'-DRIVER-LOCK',plate:'RW-TEST',driver:'RW TEST TEMPORARY',timeOut:now,kmStart:100,status:'ACTIVE',purpose:'Automated temporary R/W test'};
+                const activeSaved=await bridge.saveGateLog(active);
+                tripCreated=activeSaved===true;
+                let ts=await getDocFromServer(bridge.gateLogRef(tripId));
+                add('Logbook ACTIVE transaction + readback',activeSaved && ts.exists() && ts.data().status==='ACTIVE',ts.exists()?'status server: '+ts.data().status:'dokumen tidak ditemukan');
+                const completed={...active,timeIn:new Date(Date.now()+60000).toISOString(),kmEnd:101,status:'COMPLETED'};
+                const completedSaved=await bridge.saveGateLog(completed);
+                ts=await getDocFromServer(bridge.gateLogRef(tripId));
+                add('Logbook COMPLETED transaction + readback',completedSaved && ts.exists() && ts.data().status==='COMPLETED',ts.exists()?'status server: '+ts.data().status:'dokumen tidak ditemukan');
+
+                const borrowed={active:true,status:'BORROWED',holderName:'RW TEST TEMPORARY',balance:0,nopol:'RW-TEST',color:'TEST'};
+                await bridge.saveEtollCardState(etollKey,borrowed,{expectedStatus:'AVAILABLE'});
+                etollCreated=true;
+                let es=await getDocFromServer(sharedRef);
+                let state=es.data()?.etollState?.[etollKey];
+                add('E-Toll borrow transaction + readback',state?.status==='BORROWED','status server: '+(state?.status||'missing'));
+                const returned={...borrowed,status:'AVAILABLE',holderName:null};
+                await bridge.saveEtollCardState(etollKey,returned,{expectedStatus:'BORROWED',expectedHolder:'RW TEST TEMPORARY'});
+                es=await getDocFromServer(sharedRef); state=es.data()?.etollState?.[etollKey];
+                add('E-Toll return transaction + readback',state?.status==='AVAILABLE','status server: '+(state?.status||'missing'));
+
+                const put=await fetch(base,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:vehicleKey,plate:'RW-TEST',model:'Temporary test only',currentKm:100})});
+                if(!put.ok) throw new Error('RTDB create test node HTTP '+put.status);
+                rtdbCreated=true;
+                const original=window.vehicles;
+                window.vehicles=[...(Array.isArray(original)?original:[]),{id:vehicleKey,_fbKey:vehicleKey,plate:'RW-TEST',currentKm:100,odometer:101}];
+                const odo=await indexBridge.syncOdometersToIndex1();
+                window.vehicles=original;
+                const check=await fetch(base,{cache:'no-store'});
+                const node=await check.json();
+                add('RTDB odometer PATCH + server readback',!!odo?.ok && node?.currentKm===101,'sync='+JSON.stringify(odo)+'; server currentKm='+node?.currentKm);
+              } catch(e) {
+                result.errors.push(e.stack||e.message);
+              } finally {
+                try {
+                  if(driverCreated) { await bridge.deleteDriverMaster(driverId); result.cleanup.push('driver removed'); }
+                  if(tripCreated) {
+                    await deleteDoc(bridge.gateLogRef(tripId));
+                    await deleteDoc(bridge.gateLogRef('__LOCK_VEHICLE__'+String(id+'-VEHICLE').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,120)));
+                    await deleteDoc(bridge.gateLogRef('__LOCK_DRIVER__'+String(id+'-DRIVER-LOCK').replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,120)));
+                    result.cleanup.push('logbook and locks removed');
+                  }
+                  if(etollCreated) {
+                    await runTransaction(bridge.db,async tx=>{
+                      const snap=await tx.get(sharedRef);
+                      if(snap.exists()) tx.update(sharedRef,{['etollState.'+etollKey]:deleteField()});
+                    });
+                    result.cleanup.push('temporary E-Toll state removed');
+                  }
+                  if(rtdbCreated) {
+                    const del=await fetch(base,{method:'DELETE'});
+                    if(!del.ok) throw new Error('RTDB cleanup HTTP '+del.status);
+                    result.cleanup.push('temporary RTDB node removed');
+                  }
+                } catch(cleanError) { result.errors.push('CLEANUP: '+(cleanError.stack||cleanError.message)); }
+              }
+              return result;
+            });
+            report.tests=outcome.tests;
+            report.cleanup=outcome.cleanup;
+            report.browserErrors=errors;
+            report.errors=outcome.errors;
+            report.finishedAt=new Date().toISOString();
+            require('fs').writeFileSync('rw-test-output/report.json',JSON.stringify(report,null,2));
+            await page.reload({waitUntil:'domcontentloaded',timeout:90000});
+            await page.waitForTimeout(12000);
+            await page.screenshot({path:'rw-test-output/after-reload.png',fullPage:true});
+            const failed=report.tests.filter(t=>t.result!=='PASS');
+            if(failed.length || report.errors.length || errors.length) {
+              console.error(JSON.stringify(report,null,2));
+              throw new Error('Firebase R/W test failed: '+failed.map(x=>x.name).join(', ')+'; '+report.errors.join('; '));
+            }
+            console.log(JSON.stringify(report,null,2));
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1);});
+          JS
+          node rw-test.cjs
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: garasiku-firebase-rw-stability
+          path: rw-test-output/
+          if-no-files-found: warn
