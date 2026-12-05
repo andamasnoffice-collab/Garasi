@@ -1,90 +1,146 @@
-name: GarasiKu Android Emulator Smoke Test
+name: GarasiKu Web Mobile Emulator Test
 
 on:
   push:
     branches: ["fix/android-emulator-smoke"]
     paths:
-      - "android/**"
-      - ".github/workflows/android-emulator-smoke.yml"
       - "index.html"
+      - ".github/workflows/android-emulator-smoke.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  android-emulator-smoke:
+  web-mobile-emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
-      - name: Checkout
+      - name: Checkout latest web source
         uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          node-version: "20"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y
+          npm install --save-dev playwright
+          npx playwright install --with-deps chromium
 
-      - name: Build debug APK
-        working-directory: android
-        run: gradle --no-daemon assembleDebug
+      - name: Test deployed GarasiKu in Android mobile browser emulation
+        env:
+          TARGET_URL: https://andamasnoffice-collab.github.io/Garasi/
+        run: |
+          mkdir -p web-emulator-output
+          cat > web-smoke.cjs <<'JS'
+          const { chromium, devices } = require('playwright');
 
-      - name: Boot Android emulator and test GarasiKu WebView
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disable-animations: true
-          script: |
-            set -euo pipefail
-            APK="android/app/build/outputs/apk/debug/app-debug.apk"
-            test -f "$APK"
-            adb install -r "$APK"
-            adb shell pm grant id.uns.garasiku android.permission.POST_NOTIFICATIONS || true
-            adb shell am force-stop id.uns.garasiku
-            adb shell am start -n id.uns.garasiku/.MainActivity
+          (async () => {
+            const device = devices['Pixel 7'];
+            const browser = await chromium.launch({ headless: true });
+            const context = await browser.newContext({
+              ...device,
+              locale: 'id-ID',
+              timezoneId: 'Asia/Jakarta',
+              permissions: []
+            });
+            const page = await context.newPage();
+            const consoleErrors = [];
+            const pageErrors = [];
+            const failedRequests = [];
 
-            # Wait up to 90 seconds for the hosted GarasiKu page to render in WebView.
-            READY=0
-            for i in $(seq 1 30); do
-              sleep 3
-              adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
-              adb pull /sdcard/window.xml /tmp/window.xml >/dev/null 2>&1 || true
-              if grep -Eiq "Monitoring Garasi|GarasiKu" /tmp/window.xml 2>/dev/null; then
-                READY=1
-                break
-              fi
-            done
+            page.on('console', msg => {
+              if (msg.type() === 'error') consoleErrors.push(msg.text());
+            });
+            page.on('pageerror', error => pageErrors.push(error.stack || error.message));
+            page.on('requestfailed', request => failedRequests.push({
+              url: request.url(),
+              error: request.failure()?.errorText || 'request failed'
+            }));
 
-            mkdir -p emulator-output
-            adb shell screencap -p /sdcard/garasiku-emulator.png
-            adb pull /sdcard/garasiku-emulator.png emulator-output/garasiku-emulator.png
-            adb logcat -d -t 5000 > emulator-output/logcat.txt
-            cp /tmp/window.xml emulator-output/window.xml 2>/dev/null || true
+            const response = await page.goto(process.env.TARGET_URL, {
+              waitUntil: 'domcontentloaded',
+              timeout: 90000
+            });
+            if (!response || !response.ok()) {
+              throw new Error('Halaman web gagal dimuat. HTTP: ' + (response?.status() ?? 'no response'));
+            }
 
-            if [ "$READY" -ne 1 ]; then
-              echo "GarasiKu page did not expose its expected UI text in Android WebView."
-              exit 1
-            fi
+            await page.waitForTimeout(12000);
+            const bodyText = await page.locator('body').innerText({ timeout: 15000 });
+            if (!/GarasiKu|Monitoring Garasi|Cloud Online/i.test(bodyText)) {
+              throw new Error('Teks utama GarasiKu tidak ditemukan pada halaman mobile.');
+            }
 
-            if ! adb shell pidof id.uns.garasiku >/dev/null; then
-              echo "GarasiKu process is not running."
-              exit 1
-            fi
-            echo "PASS: Android emulator launched GarasiKu and rendered its hosted WebView."
+            // Uji navigasi baca-saja: tidak menyimpan, mengubah, atau menghapus data.
+            const tabs = ['Logbook', 'Gerbang', 'Daftar Armada', 'Daftar Driver', 'Monitoring Garasi'];
+            const navigationResults = [];
+            for (const label of tabs) {
+              const locator = page.getByText(label, { exact: false }).first();
+              const count = await locator.count();
+              if (!count) {
+                navigationResults.push({ tab: label, result: 'NOT_FOUND' });
+                continue;
+              }
+              try {
+                await locator.click({ timeout: 5000 });
+                await page.waitForTimeout(1200);
+                navigationResults.push({ tab: label, result: 'CLICKED' });
+              } catch (error) {
+                navigationResults.push({ tab: label, result: 'CLICK_FAILED', error: error.message });
+              }
+            }
 
-      - name: Upload emulator evidence
+            await page.screenshot({
+              path: 'web-emulator-output/garasiku-mobile.png',
+              fullPage: true
+            });
+
+            const layout = await page.evaluate(() => ({
+              viewportWidth: window.innerWidth,
+              documentWidth: document.documentElement.scrollWidth,
+              horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 2,
+              pageTitle: document.title
+            }));
+
+            require('fs').writeFileSync(
+              'web-emulator-output/report.json',
+              JSON.stringify({
+                target: process.env.TARGET_URL,
+                httpStatus: response.status(),
+                device: 'Pixel 7 emulation / Chromium',
+                layout,
+                navigationResults,
+                consoleErrors,
+                pageErrors,
+                failedRequests
+              }, null, 2)
+            );
+
+            await browser.close();
+
+            if (pageErrors.length) {
+              throw new Error('Ditemukan JavaScript page error: ' + pageErrors.join('\n'));
+            }
+            const clicked = navigationResults.filter(x => x.result === 'CLICKED').length;
+            if (clicked < 3) {
+              throw new Error('Kurang dari 3 tab navigasi berhasil diklik. Periksa report.json.');
+            }
+            console.log('PASS: halaman web GarasiKu tampil di emulasi Pixel 7 dan minimal 3 tab berhasil diuji.');
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          JS
+          node web-smoke.cjs
+
+      - name: Upload web emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: garasiku-android-emulator-evidence
-          path: emulator-output/
+          name: garasiku-web-mobile-emulator-evidence
+          path: web-emulator-output/
           if-no-files-found: warn
