@@ -1,0 +1,104 @@
+name: GarasiKu Read-only Firebase Data Audit
+
+on:
+  push:
+    branches: ["fix/android-emulator-smoke"]
+    paths:
+      - ".github/workflows/garasiku-readonly-data-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readonly-data-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install browser
+        run: |
+          npm init -y
+          npm install --save-dev playwright
+          npx playwright install --with-deps chromium
+      - name: Inspect live web data sources without user mutations
+        env:
+          TARGET_URL: https://andamasnoffice-collab.github.io/Garasi/
+        run: |
+          mkdir -p readonly-audit
+          cat > audit.cjs <<'JS'
+          const { chromium, devices } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({headless:true});
+            const context = await browser.newContext({...devices['Pixel 7'], locale:'id-ID', timezoneId:'Asia/Jakarta'});
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', e => errors.push(e.message));
+            page.on('console', m => { if (m.type()==='error') errors.push(m.text()); });
+            const response = await page.goto(process.env.TARGET_URL,{waitUntil:'domcontentloaded',timeout:90000});
+            if (!response || !response.ok()) throw new Error('HTTP halaman gagal: '+(response?.status() ?? 'no response'));
+            await page.waitForTimeout(25000);
+            const snapshot = await page.evaluate(() => {
+              const b = window.FirebaseBridge || {};
+              const i = window.Index1MasterBridge || {};
+              const e = window.EtollMasterBridge || {};
+              const arr = x => Array.isArray(x) ? x.length : null;
+              return {
+                firebase: {
+                  projectId: b.configProjectId || null,
+                  connected: b.isConnected === true,
+                  authenticated: !!b.currentUser,
+                  serverBaselineLoaded: !!b.stateBaseline,
+                  lastSync: b.lastSyncTime ? new Date(b.lastSyncTime).toISOString() : null
+                },
+                index1: {
+                  masterLoaded: !!i.lastSuccess,
+                  vehicleCount: arr(window.vehicles),
+                  lastSuccess: i.lastSuccess ? new Date(i.lastSuccess).toISOString() : null
+                },
+                drivers: {
+                  count: arr(window.drivers),
+                  statusText: document.getElementById('driver-master-status')?.innerText || ''
+                },
+                gateLogs: {
+                  count: arr(window.logs),
+                  ready: b.gateLogsReady === true
+                },
+                etoll: {
+                  masterLoaded: !!e.lastSuccess,
+                  cardCount: arr(window.etolls),
+                  monthlyTopupMonth: e.monthlyTopupMonth || null,
+                  logCount: arr(window.etollLogs),
+                  lastSuccess: e.lastSuccess ? new Date(e.lastSuccess).toISOString() : null
+                },
+                cloudStatusText: document.getElementById('cloud-status-text')?.innerText || '',
+                visibleDriverCards: document.querySelectorAll('#drivers-cards-grid > *').length,
+                visibleVehicleCards: document.querySelectorAll('#monitoring-vehicles-grid > *').length
+              };
+            });
+            const report = {target:process.env.TARGET_URL, device:'Pixel 7 emulation / Chromium', snapshot, browserErrors:errors};
+            require('fs').writeFileSync('readonly-audit/report.json',JSON.stringify(report,null,2));
+            await page.screenshot({path:'readonly-audit/monitoring.png',fullPage:true});
+            await browser.close();
+            const failures = [];
+            if (snapshot.firebase.projectId !== 'garasiku-9580a') failures.push('Firestore project ID tidak sesuai');
+            if (!snapshot.firebase.connected || !snapshot.firebase.authenticated || !snapshot.firebase.serverBaselineLoaded) failures.push('Firestore belum terkonfirmasi membaca dokumen server shared_state');
+            if (!snapshot.index1.masterLoaded || !(snapshot.index1.vehicleCount > 0)) failures.push('Master kendaraan Index 1 belum berhasil dimuat');
+            if (!snapshot.etoll.masterLoaded || !(snapshot.etoll.cardCount > 0)) failures.push('Master kartu E-Toll RekapToll belum berhasil dimuat');
+            if (snapshot.drivers.statusText.startsWith('Gagal membaca Firestore')) failures.push('Master driver gagal dibaca dari Firestore');
+            if (errors.length) failures.push('Browser melaporkan error JavaScript/console');
+            if (failures.length) throw new Error('Audit data read-only gagal: '+failures.join('; '));
+            console.log('PASS: Firestore, master kendaraan Index 1, dan master E-Toll RekapToll terkonfirmasi; tanpa aksi CRUD manual.');
+          })().catch(e=>{console.error(e);process.exit(1);});
+          JS
+          node audit.cjs
+      - name: Upload read-only audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: garasiku-readonly-data-audit
+          path: readonly-audit/
+          if-no-files-found: warn
