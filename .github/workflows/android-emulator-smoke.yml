@@ -1,0 +1,90 @@
+name: GarasiKu Android Emulator Smoke Test
+
+on:
+  push:
+    branches: ["fix/android-emulator-smoke"]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-emulator-smoke.yml"
+      - "index.html"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-emulator-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Boot Android emulator and test GarasiKu WebView
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="android/app/build/outputs/apk/debug/app-debug.apk"
+            test -f "$APK"
+            adb install -r "$APK"
+            adb shell pm grant id.uns.garasiku android.permission.POST_NOTIFICATIONS || true
+            adb shell am force-stop id.uns.garasiku
+            adb shell am start -n id.uns.garasiku/.MainActivity
+
+            # Wait up to 90 seconds for the hosted GarasiKu page to render in WebView.
+            READY=0
+            for i in $(seq 1 30); do
+              sleep 3
+              adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+              adb pull /sdcard/window.xml /tmp/window.xml >/dev/null 2>&1 || true
+              if grep -Eiq "Monitoring Garasi|GarasiKu" /tmp/window.xml 2>/dev/null; then
+                READY=1
+                break
+              fi
+            done
+
+            mkdir -p emulator-output
+            adb shell screencap -p /sdcard/garasiku-emulator.png
+            adb pull /sdcard/garasiku-emulator.png emulator-output/garasiku-emulator.png
+            adb logcat -d -t 5000 > emulator-output/logcat.txt
+            cp /tmp/window.xml emulator-output/window.xml 2>/dev/null || true
+
+            if [ "$READY" -ne 1 ]; then
+              echo "GarasiKu page did not expose its expected UI text in Android WebView."
+              exit 1
+            fi
+
+            if ! adb shell pidof id.uns.garasiku >/dev/null; then
+              echo "GarasiKu process is not running."
+              exit 1
+            fi
+            echo "PASS: Android emulator launched GarasiKu and rendered its hosted WebView."
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: garasiku-android-emulator-evidence
+          path: emulator-output/
+          if-no-files-found: warn
