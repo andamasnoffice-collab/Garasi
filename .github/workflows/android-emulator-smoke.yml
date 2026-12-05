@@ -75,36 +75,46 @@ jobs:
               throw new Error('Teks utama GarasiKu tidak ditemukan pada halaman mobile.');
             }
 
-            // Uji navigasi baca-saja: tidak menyimpan, mengubah, atau menghapus data.
-            const tabs = ['Logbook', 'Gerbang', 'Daftar Armada', 'Daftar Driver', 'Monitoring Garasi'];
+            // Navigasi memakai ID tab produksi, bukan pencarian teks umum.
+            const tabs = [
+              { id: 'tab-btn-monitoring', panel: 'tab-monitoring', label: 'Monitoring Garasi' },
+              { id: 'tab-btn-logbook', panel: 'tab-logbook', label: 'Logbook Gerbang' },
+              { id: 'tab-btn-vehicles', panel: 'tab-vehicles', label: 'Daftar Armada' },
+              { id: 'tab-btn-drivers', panel: 'tab-drivers', label: 'Daftar Driver' },
+              { id: 'tab-btn-etoll-recap', panel: 'tab-etoll-recap', label: 'Rekap Mutasi E-Toll' }
+            ];
             const navigationResults = [];
-            for (const label of tabs) {
-              const locator = page.getByText(label, { exact: false }).first();
-              const count = await locator.count();
-              if (!count) {
-                navigationResults.push({ tab: label, result: 'NOT_FOUND' });
+            for (const tab of tabs) {
+              const button = page.locator('#' + tab.id);
+              const panel = page.locator('#' + tab.panel);
+              if (!(await button.count()) || !(await panel.count())) {
+                navigationResults.push({ tab: tab.label, result: 'MISSING_TAB_OR_PANEL' });
                 continue;
               }
               try {
-                await locator.click({ timeout: 5000 });
-                await page.waitForTimeout(1200);
-                navigationResults.push({ tab: label, result: 'CLICKED' });
+                await button.click({ timeout: 7000 });
+                await page.waitForTimeout(900);
+                const active = await button.evaluate(el => el.classList.contains('active'));
+                const visible = await panel.isVisible();
+                navigationResults.push({ tab: tab.label, result: active && visible ? 'PASS' : 'STATE_MISMATCH', active, visible });
               } catch (error) {
-                navigationResults.push({ tab: label, result: 'CLICK_FAILED', error: error.message });
+                navigationResults.push({ tab: tab.label, result: 'CLICK_FAILED', error: error.message });
               }
             }
 
-            await page.screenshot({
-              path: 'web-emulator-output/garasiku-mobile.png',
-              fullPage: true
+            await page.screenshot({ path: 'web-emulator-output/garasiku-mobile.png', fullPage: true });
+            const layout = await page.evaluate(() => {
+              const tabs = document.querySelector('.mobile-tabs');
+              return {
+                viewportWidth: window.innerWidth,
+                documentWidth: document.documentElement.scrollWidth,
+                pageHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 2,
+                tabViewportWidth: tabs?.clientWidth ?? null,
+                tabContentWidth: tabs?.scrollWidth ?? null,
+                tabsNeedHorizontalScroll: !!tabs && tabs.scrollWidth > tabs.clientWidth + 2,
+                pageTitle: document.title
+              };
             });
-
-            const layout = await page.evaluate(() => ({
-              viewportWidth: window.innerWidth,
-              documentWidth: document.documentElement.scrollWidth,
-              horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 2,
-              pageTitle: document.title
-            }));
 
             require('fs').writeFileSync(
               'web-emulator-output/report.json',
@@ -125,11 +135,14 @@ jobs:
             if (pageErrors.length) {
               throw new Error('Ditemukan JavaScript page error: ' + pageErrors.join('\n'));
             }
-            const clicked = navigationResults.filter(x => x.result === 'CLICKED').length;
-            if (clicked < 3) {
-              throw new Error('Kurang dari 3 tab navigasi berhasil diklik. Periksa report.json.');
+            const passedTabs = navigationResults.filter(x => x.result === 'PASS').length;
+            if (passedTabs !== tabs.length) {
+              throw new Error('Tidak semua tab berpindah ke panel yang benar. Periksa report.json.');
             }
-            console.log('PASS: halaman web GarasiKu tampil di emulasi Pixel 7 dan minimal 3 tab berhasil diuji.');
+            if (layout.pageHorizontalOverflow) {
+              throw new Error('Halaman mengalami horizontal overflow pada viewport mobile.');
+            }
+            console.log('PASS: 5 tab produksi berpindah panel dengan benar dan halaman tidak overflow horizontal.');
           })().catch(error => {
             console.error(error);
             process.exit(1);
