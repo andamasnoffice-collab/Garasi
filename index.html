@@ -3338,6 +3338,19 @@
                 return String(value || '').replace(/\D/g, '');
             },
 
+            normalizeMasterCards(data) {
+                if (Array.isArray(data)) return data;
+                // RTDB dapat mengembalikan node cards sebagai object keyed-by-ID,
+                // bukan array. Pertahankan key Firebase sebagai ID permanen.
+                if (data && typeof data === 'object') {
+                    return Object.entries(data).map(([key, value]) => {
+                        if (!value || typeof value !== 'object') return null;
+                        return { ...value, id: String(value.id || key) };
+                    }).filter(Boolean);
+                }
+                return null;
+            },
+
             async sync(sourceData = undefined) {
                 if (this.syncing) {
                     if (Array.isArray(sourceData)) this.pendingMasterData = sourceData;
@@ -3345,9 +3358,10 @@
                 }
                 this.syncing = true;
                 try {
-                    const data = sourceData === undefined ? await this.readSourceJson(this.sourcePath) : sourceData;
-                    if (!Array.isArray(data)) {
-                        throw new Error('Format master kartu RekapToll bukan array.');
+                    const rawData = sourceData === undefined ? await this.readSourceJson(this.sourcePath) : sourceData;
+                    const data = this.normalizeMasterCards(rawData);
+                    if (!data) {
+                        throw new Error('Format master kartu RekapToll tidak valid (harus array atau object kartu).');
                     }
 
                     const previous = Array.isArray(window.etolls) ? window.etolls : [];
@@ -3460,8 +3474,8 @@
                     const db = sdk.getDatabase(this.authApp);
                     this.masterUnsubscriber = sdk.onRtdbValue(sdk.rtdbRef(db, this.sourcePath), (snapshot) => {
                         const data = snapshot.val();
-                        if (!Array.isArray(data)) {
-                            console.warn("Master kartu E-Toll RekapToll tidak berbentuk array; data terakhir dipertahankan.");
+                        if (!data || typeof data !== 'object') {
+                            console.warn("Node master kartu E-Toll RekapToll kosong/tidak valid; data terakhir dipertahankan.");
                             return;
                         }
                         this.sync(data);
