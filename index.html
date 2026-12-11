@@ -3367,17 +3367,10 @@
                     const byNumber = new Map(previous.map(c => [this.normalizeNumber(c.cardNo), c]));
                     const cloudState = window.cloudEtollState || {};
 
-                    // Deduplicate source records by normalized card number first.
-                    // RekapToll can contain duplicate rows; counting every row made ON KPI fluctuate.
-                    const uniqueSourceCards = [];
-                    const seenCardKeys = new Set();
-                    data.filter(c => c && (c.number || c.id)).forEach((card, index) => {
-                        const normalized = this.normalizeNumber(card.number);
-                        const key = normalized ? `number:${normalized}` : `id:${String(card.id || `source-${index + 1}`)}`;
-                        if (seenCardKeys.has(key)) return;
-                        seenCardKeys.add(key);
-                        uniqueSourceCards.push(card);
-                    });
+                    // Satu record OBJECT = satu kartu. ID key Firebase adalah identitas unik.
+                    // Jangan deduplikasi berdasarkan nomor kartu: dua record dengan ID berbeda
+                    // tetap harus dihitung sebagai dua kartu, walaupun nomor perlu diperiksa admin.
+                    const uniqueSourceCards = data.filter(card => card && typeof card === 'object' && card.id);
 
                     const masterCards = uniqueSourceCards.map((sourceCard, index) => {
                         const cleanNumber = this.normalizeNumber(sourceCard.number);
