@@ -1197,8 +1197,7 @@
                 <button onclick="closeModal('modal-swap-etoll'); openStatDetail('etoll');" class="text-white/80 hover:text-white text-xl font-bold">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
-            </div>
-            <form onsubmit="handleSwapEtoll(event)" class="p-5 sm:p-6 space-y-3.5 text-xs">
+            </div>            <form onsubmit="handleSwapEtoll(event)" class="p-5 sm:p-6 space-y-3.5 text-xs">
                 <input type="hidden" id="swap-etoll-id">
                 
                 <div class="flex items-center space-x-1.5 p-1 bg-dark-card rounded-xl border border-dark-border">
@@ -2005,6 +2004,67 @@
                 return true;
             },
 
+            // Atomically commit one- or two-card E-Toll swaps with their history record.
+            async saveEtollCardStates(updates, logEntry = null) {
+                if (!this.db || !this.currentUser) throw new Error('Firebase belum siap atau pengguna belum login');
+                if (!Array.isArray(updates) || !updates.length) throw new Error('Tidak ada perubahan status kartu');
+                const items = updates.map(x => ({ key:String(x?.key||'').trim(), stateItem:x?.stateItem, guard:x?.guard||{} }));
+                if (items.some(x => !x.key || !x.stateItem) || new Set(items.map(x=>x.key)).size!==items.length)
+                    throw new Error('Data kartu tidak lengkap atau duplikat');
+                const ref = doc(this.db, 'garasiku_fleet', 'shared_state');
+                await runTransaction(this.db, async tx => {
+                    const snap=await tx.get(ref), latest=snap.exists()?(snap.data()||{}):{};
+                    const latestState=latest.etollState&&typeof latest.etollState==='object'?latest.etollState:{};
+                    for (const x of items) {
+                        const cur=latestState[x.key]||null, status=cur?.status==='BORROWED'?'BORROWED':'AVAILABLE';
+                        if (x.guard.expectedStatus && status!==x.guard.expectedStatus)
+                            throw new Error('Status kartu berubah pada perangkat lain. Muat ulang data sebelum mencoba lagi.');
+                        if (x.guard.expectedHolder && normalizeEtollHolderName(cur?.holderName)!==normalizeEtollHolderName(x.guard.expectedHolder))
+                            throw new Error('Pemegang kartu berubah pada perangkat lain. Muat ulang data sebelum mencoba lagi.');
+                    }
+                    const changed=new Set(items.map(x=>x.key)), holders=new Set();
+                    for (const x of items) if (x.stateItem.status==='BORROWED') {
+                        const h=normalizeEtollHolderName(x.stateItem.holderName);
+                        if (!h || holders.has(h)) throw new Error('Satu driver tidak boleh memegang dua kartu sekaligus');
+                        holders.add(h);
+                    }
+                    for (const [key,state] of Object.entries(latestState)) {
+                        if (!changed.has(key) && state?.status==='BORROWED' && holders.has(normalizeEtollHolderName(state?.holderName)))
+                            throw new Error('Driver sudah memegang kartu E-Toll lain di Firebase. Muat ulang data.');
+                    }
+                    const next={...latestState};
+                    items.forEach(x=>next[x.key]={...x.stateItem,updatedAt:new Date().toISOString()});
+                    const patch={etollState:next,updatedAt:new Date().toISOString()};
+                    if (logEntry) {
+                        const logId=String(logEntry.id||logEntry.logId||'').trim();
+                        if (!logId) throw new Error('ID riwayat E-Toll kosong');
+                        if (this.etollLogsSplitEnabled) {
+                            const logRef=this.etollLogRef(logId);
+                            if (!logRef) throw new Error('Referensi riwayat E-Toll tidak tersedia');
+                            tx.set(logRef,{...logEntry,id:logId});
+                        } else {
+                            const logs=Array.isArray(latest.etollLogs)?latest.etollLogs:[];
+                            if (logs.some(x=>String(x?.id||x?.logId||'')===logId)) throw new Error('ID riwayat E-Toll sudah digunakan');
+                            patch.etollLogs=[...logs,{...logEntry,id:logId}];
+                        }
+                    }
+                    tx.set(ref,patch,{merge:true});
+                });
+                this.stateBaseline=this.stateBaseline||{};
+                this.stateBaseline.etollState={...(this.stateBaseline.etollState||{})};
+                window.cloudEtollState={...(window.cloudEtollState||{})};
+                items.forEach(x=>{
+                    const saved={...x.stateItem,updatedAt:new Date().toISOString()};
+                    this.stateBaseline.etollState[x.key]=saved; window.cloudEtollState[x.key]=saved;
+                });
+                if (logEntry) {
+                    const id=String(logEntry.id||logEntry.logId), logs=Array.isArray(window.etollLogs)?window.etollLogs:[];
+                    if (!logs.some(x=>String(x?.id||x?.logId||'')===id)) window.etollLogs=[...logs,{...logEntry,id}];
+                    this.etollLogsBaseline=JSON.parse(JSON.stringify(window.etollLogs));
+                }
+                return true;
+            },
+
             async initialize(customConfig = null) {
                 try {
                     // Cloud menjadi default. Abaikan config lama/flag lokal yang tersimpan
@@ -2397,8 +2457,7 @@
                     }
                     // Baca registrasi nama perangkat satu kali saat startup agar nama dari
                     // perangkat lain segera muncul pada logbook tanpa polling berulang.
-                    try { await this.loadDeviceRegistrations(); }
-                    catch (registryError) { console.warn('Daftar nama perangkat belum dapat dimuat:', registryError); }
+                    try { await this.loadDeviceRegistrations(); }                    catch (registryError) { console.warn('Daftar nama perangkat belum dapat dimuat:', registryError); }
                     this.startEtollStateRealtimeSync();
                     this.startVehicleSettingsRealtimeSync();
                     try { await this.loadDriverMaster(); this.startDriverMasterRealtimeSync(); }
@@ -3597,8 +3656,7 @@
             }
             if (cloudData.driverSettings && typeof cloudData.driverSettings === 'object') {
                 window.driverSettings = cloudData.driverSettings;
-                applyDriverSettingsToMasterDrivers();
-            }
+                applyDriverSettingsToMasterDrivers();            }
             // Master identitas kartu tetap RekapToll; overlay operasional berasal dari Firebase GarasiKu.
             if (cloudData.etollState && typeof cloudData.etollState === 'object') {
                 window.cloudEtollState = cloudData.etollState;
@@ -4797,8 +4855,7 @@
                             `<span class="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-700 text-amber-300 text-[10px] font-bold">Bertugas</span>` :
                             `<span class="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-700 text-emerald-300 text-[10px] font-bold">Selesai</span>`}
                     </td>
-                    <td class="p-3 text-center space-x-1 whitespace-nowrap">
-                        <button onclick="showTicketModal('${log.id}')" title="Cetak Tiket" class="w-7 h-7 rounded-lg border border-dark-border text-slate-300 hover:bg-cyan-950 inline-flex items-center justify-center">
+                    <td class="p-3 text-center space-x-1 whitespace-nowrap">                        <button onclick="showTicketModal('${log.id}')" title="Cetak Tiket" class="w-7 h-7 rounded-lg border border-dark-border text-slate-300 hover:bg-cyan-950 inline-flex items-center justify-center">
                             <i class="fa-solid fa-print text-xs"></i>
                         </button>
                         ${isOut ? `
@@ -5712,175 +5769,73 @@
 
         async function handleSwapEtoll(event) {
             event.preventDefault();
-            const id = document.getElementById('swap-etoll-id').value;
-            const currentBalInput = document.getElementById('swap-balance-current').value;
-            const notes = document.getElementById('swap-notes').value.trim();
-
-            const card = window.etolls.find(e => e.id === id);
-            if (!card) return;
-
-            const oldHolder = card.holderName || 'Driver';
-            const oldBal = card.balance || 0;
-            const intermediateBal = currentBalInput !== '' ? Math.max(0, Number(currentBalInput) || 0) : oldBal;
-            if (intermediateBal > oldBal) {
-                showToast('Saldo Tidak Valid', 'Saldo saat tukar tidak boleh lebih besar dari saldo sebelumnya.', 'warning');
-                return;
-            }
-            const spent = oldBal - intermediateBal;
-
-            if (swapMode === 'off_swap') {
-                const offCardId = document.getElementById('swap-select-off-card').value;
-                if (!offCardId) {
-                    showToast("Pilih Kartu Cadangan", "Pilih kartu cadangan OFF yang akan diaktifkan.", "warning");
-                    return;
-                }
-                const reserveCard = window.etolls.find(e => e.id === offCardId);
-                if (!reserveCard || reserveCard.active !== false || reserveCard.status !== 'AVAILABLE') {
-                    showToast('Kartu Cadangan Tidak Valid', 'Kartu cadangan harus OFF dan tersedia di pool.', 'warning');
-                    return;
-                }
-                if (card.active === false) {
-                    showToast('Kartu Sudah OFF', 'Kartu yang dipilih sudah nonaktif.', 'warning');
-                    return;
-                }
-
-                const wasBorrowed = card.status === 'BORROWED';
-                reserveCard.active = true;
-
-                if (wasBorrowed) {
-                    reserveCard.status = 'BORROWED';
-                    reserveCard.holderName = oldHolder;
-                    card.holderName = null;
-                }
-                
-                card.status = 'AVAILABLE';
-                card.active = false;
-                card.balance = intermediateBal;
-
-                const newRecap = {
-                    id: `ETL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                    etollId: card.id,
-                    cardName: `${escapeDeviceText(card.name)} [OFF] ⇄ ${reserveCard.name} [ON]`,
-                    action: 'SWAP',
-                    holderName: wasBorrowed ? oldHolder : 'Pool Garasi',
-                    balanceStart: oldBal,
-                    balanceEnd: intermediateBal,
-                    amountSpent: spent,
-                    notes: `Tukar kartu ON ⇄ OFF (Total ON tetap konstan). ${notes || ''}`,
-                    timestamp: new Date().toISOString(),
-                    ...getGarasikuDeviceMeta()
-                };
-                window.etollLogs.unshift(newRecap);
-                showToast("Kartu Ditukar", `${escapeDeviceText(card.name)} kini OFF, ${reserveCard.name} kini ON.`, "success");
-
-                if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
-                    const lines = `🎴 <b>Tukar:</b> <code>${escapeTg(card.name)}</code> [OFF] ⇄ <code>${escapeTg(reserveCard.name)}</code> [ON]\n` +
-                                  `👤 <b>Pemegang Saat Ini:</b> ${escapeTg(reserveCard.holderName || 'Pool Garasi')}\n` +
-                                  `💵 <b>Saldo Terpakai Saat Tukar:</b> Rp ${spent.toLocaleString('id-ID')}\n` +
-                                  `💰 <b>Saldo Baru Tersedia:</b> Rp ${(Number(reserveCard.balance) || 0).toLocaleString('id-ID')}`;
-                    sendTelegramEtollSwapNotification('Tukar ON ⇄ OFF (Kuota ON Konstan)', lines, notes);
-                }
-
-            } else if (swapMode === 'driver') {
-                if (card.status !== 'BORROWED') {
-                    showToast('Kartu Belum Dipinjam', 'Mode oper driver hanya dapat digunakan untuk kartu yang sedang dibawa.', 'warning');
-                    return;
-                }
-                const selectVal = document.getElementById('swap-select-new-driver').value;
-                const customVal = document.getElementById('swap-custom-new-driver').value.trim();
-                const newHolder = customVal || selectVal;
-
-                if (!newHolder) {
-                    showToast("Pilih Driver Baru", "Tentukan driver pengganti.", "warning");
-                    return;
-                }
-
-                const existingDriverCard = findEtollHeldByDriver(newHolder, card.id);
-                if (existingDriverCard) {
-                    showToast('Driver Sudah Memegang E-Toll', `${newHolder} sudah menggunakan kartu ${existingDriverCard.name}. Kartu tersebut harus dikembalikan atau dioper terlebih dahulu.`, 'warning');
-                    return;
-                }
-
-                card.holderName = newHolder;
-                card.balance = intermediateBal;
-
-                const newRecap = {
-                    id: `ETL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                    etollId: card.id,
-                    cardName: card.name,
-                    action: 'SWAP',
-                    holderName: `${oldHolder} ➔ ${newHolder}`,
-                    balanceStart: oldBal,
-                    balanceEnd: intermediateBal,
-                    amountSpent: spent,
-                    notes: `Oper kartu ke driver baru. ${notes || ''}`,
-                    timestamp: new Date().toISOString(),
-                    ...getGarasikuDeviceMeta()
-                };
-                window.etollLogs.unshift(newRecap);
-                showToast("Kartu Dioper", `${escapeDeviceText(card.name)} telah dioper ke ${newHolder}.`, "success");
-
-                if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
-                    const lines = `🏷 <b>Kartu:</b> <code>${escapeTg(card.name)}</code>\n` +
-                                  `👤 <b>Oper Dari:</b> ${escapeTg(oldHolder)} ➔ <b>Ke:</b> ${escapeTg(newHolder)}\n` +
-                                  `💵 <b>Saldo Terpakai:</b> Rp ${spent.toLocaleString('id-ID')}\n` +
-                                  `💰 <b>Sisa Saldo:</b> Rp ${(Number(card.balance) || 0).toLocaleString('id-ID')}`;
-                    sendTelegramEtollSwapNotification('Oper Driver di Jalan', lines, notes);
-                }
-
-            } else {
-                const targetCardId = document.getElementById('swap-select-new-card').value;
-                if (!targetCardId) {
-                    showToast("Pilih Kartu Pengganti", "Pilih kartu cadangan dari garasi.", "warning");
-                    return;
-                }
-                const newCard = window.etolls.find(e => e.id === targetCardId);
-                if (!newCard || newCard.status !== 'AVAILABLE' || newCard.active === false || newCard.id === card.id) {
-                    showToast('Kartu Pengganti Tidak Valid', 'Pilih kartu pengganti yang aktif dan tersedia di pool.', 'warning');
-                    return;
-                }
-                if (card.status !== 'BORROWED') {
-                    showToast('Kartu Belum Dipinjam', 'Pertukaran kartu untuk perjalanan hanya berlaku pada kartu yang sedang dibawa.', 'warning');
-                    return;
-                }
-
-                card.status = 'AVAILABLE';
-                card.holderName = null;
-                card.balance = intermediateBal;
-
-                newCard.status = 'BORROWED';
-                newCard.holderName = oldHolder;
-
-                const newRecap = {
-                    id: `ETL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-                    etollId: card.id,
-                    cardName: `${escapeDeviceText(card.name)} ➔ ${newCard.name}`,
-                    action: 'SWAP',
-                    holderName: oldHolder,
-                    balanceStart: oldBal,
-                    balanceEnd: intermediateBal,
-                    amountSpent: spent,
-                    notes: `Tukar kartu pool (Diganti ${newCard.name}). ${notes || ''}`,
-                    timestamp: new Date().toISOString(),
-                    ...getGarasikuDeviceMeta()
-                };
-                window.etollLogs.unshift(newRecap);
-                showToast("Kartu Ditukar", `${escapeDeviceText(card.name)} diganti dengan ${newCard.name} untuk ${oldHolder}.`, "success");
-
-                if (window.telegramConfig.notifyEtoll !== false && window.telegramConfig.botToken && window.telegramConfig.chatId) {
-                    const lines = `🎴 <b>Kartu Lama (Kembali):</b> <code>${escapeTg(card.name)}</code> (Sisa Rp ${card.balance.toLocaleString('id-ID')})\n` +
-                                  `💳 <b>Kartu Baru (Diberikan):</b> <code>${escapeTg(newCard.name)}</code> (Saldo Rp ${newCard.balance.toLocaleString('id-ID')})\n` +
-                                  `👤 <b>Driver:</b> ${escapeTg(oldHolder)}\n` +
-                                  `📉 <b>Biaya Terpakai:</b> Rp ${spent.toLocaleString('id-ID')}`;
-                    sendTelegramEtollSwapNotification('Tukar Kartu Pool Garasi', lines, notes);
-                }
-            }
-
-            const cloudSaved = await saveToStorage();
-            if (cloudSaved === false) showToast('Sinkronisasi Belum Berhasil', 'Perubahan belum terkonfirmasi di cloud. Periksa koneksi Firebase sebelum melanjutkan.', 'error');
-            closeModal('modal-swap-etoll');
-            openStatDetail('etoll');
-            renderAll();
+            if (event.currentTarget?.dataset.saving === '1') return;
+            setEtollFormSaving(event,true);
+            const snapshots=new Map(); let newRecap=null, notice=null, successTitle='', successMessage='';
+            const remember=c=>{if(c&&!snapshots.has(c.id))snapshots.set(c.id,{...c});};
+            const stateOf=c=>({active:c.active!==false,status:c.status==='BORROWED'?'BORROWED':'AVAILABLE',
+                holderName:c.status==='BORROWED'?(c.holderName||null):null,balance:Number(c.balance)||0,
+                nopol:String(c.nopol||''),color:String(c.color||''),updatedAt:new Date().toISOString()});
+            const updateOf=(c,status,holder=null)=>({key:String(c.sourceCardId||c.cardNo||c.id||'').trim(),
+                stateItem:stateOf(c),guard:{expectedStatus:status,...(holder?{expectedHolder:holder}:{})}});
+            try {
+                const card=window.etolls.find(x=>x.id===document.getElementById('swap-etoll-id').value);
+                if(!card) throw new Error('Kartu tidak ditemukan. Muat ulang inventaris E-Toll.');
+                remember(card);
+                const oldStatus=card.status==='BORROWED'?'BORROWED':'AVAILABLE', oldHolder=card.holderName||'Driver';
+                const oldBal=Number(card.balance)||0, raw=document.getElementById('swap-balance-current').value;
+                const newBal=raw===''?oldBal:Number(raw), notes=document.getElementById('swap-notes').value.trim();
+                if(!Number.isFinite(newBal)||newBal<0||newBal>oldBal) throw new Error('Saldo harus angka 0 atau lebih dan tidak boleh melebihi saldo sebelumnya.');
+                const spent=oldBal-newBal, updates=[];
+                if(swapMode==='off_swap') {
+                    const reserve=window.etolls.find(x=>x.id===document.getElementById('swap-select-off-card').value);
+                    if(!reserve||reserve.active!==false||reserve.status!=='AVAILABLE'||reserve.id===card.id) throw new Error('Kartu cadangan harus OFF dan tersedia di pool.');
+                    if(card.active===false) throw new Error('Kartu yang dipilih sudah OFF.');
+                    remember(reserve); const borrowed=oldStatus==='BORROWED';
+                    reserve.active=true; if(borrowed){reserve.status='BORROWED';reserve.holderName=oldHolder;}
+                    card.status='AVAILABLE';card.holderName=null;card.active=false;card.balance=newBal;
+                    updates.push(updateOf(card,oldStatus,borrowed?oldHolder:null),updateOf(reserve,'AVAILABLE'));
+                    newRecap={id:`ETL-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,etollId:card.id,relatedEtollId:reserve.id,
+                        cardName:`${card.name} [OFF] ⇄ ${reserve.name} [ON]`,action:'SWAP',holderName:borrowed?oldHolder:'Pool Garasi',
+                        balanceStart:oldBal,balanceEnd:newBal,amountSpent:spent,notes:`Tukar kartu ON ⇄ OFF. ${notes}`,timestamp:new Date().toISOString(),...getGarasikuDeviceMeta()};
+                    successTitle='Kartu Ditukar';successMessage=`${card.name} OFF, ${reserve.name} ON.`;
+                    notice={title:'Tukar ON ⇄ OFF',notes,lines:`Tukar: ${escapeTg(card.name)} [OFF] ⇄ ${escapeTg(reserve.name)} [ON]\nPemegang: ${escapeTg(reserve.holderName||'Pool Garasi')}\nTerpakai: Rp ${spent.toLocaleString('id-ID')}`};
+                } else if(swapMode==='driver') {
+                    if(oldStatus!=='BORROWED') throw new Error('Kartu tidak sedang dipinjam.');
+                    const holder=document.getElementById('swap-custom-new-driver').value.trim()||document.getElementById('swap-select-new-driver').value;
+                    if(!holder) throw new Error('Tentukan driver pengganti.');
+                    const held=findEtollHeldByDriver(holder,card.id); if(held) throw new Error(`${holder} sudah memegang kartu ${held.name}.`);
+                    card.holderName=holder;card.balance=newBal;updates.push(updateOf(card,'BORROWED',oldHolder));
+                    newRecap={id:`ETL-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,etollId:card.id,cardName:card.name,action:'SWAP',
+                        holderName:`${oldHolder} ➔ ${holder}`,balanceStart:oldBal,balanceEnd:newBal,amountSpent:spent,
+                        notes:`Oper kartu ke driver baru. ${notes}`,timestamp:new Date().toISOString(),...getGarasikuDeviceMeta()};
+                    successTitle='Kartu Dioper';successMessage=`${card.name} dioper ke ${holder}.`;
+                    notice={title:'Oper Driver di Jalan',notes,lines:`Kartu: ${escapeTg(card.name)}\nDari: ${escapeTg(oldHolder)} ➔ Ke: ${escapeTg(holder)}\nTerpakai: Rp ${spent.toLocaleString('id-ID')}`};
+                } else if(swapMode==='card') {
+                    if(oldStatus!=='BORROWED') throw new Error('Kartu yang ditukar harus sedang dibawa driver.');
+                    const next=window.etolls.find(x=>x.id===document.getElementById('swap-select-new-card').value);
+                    if(!next||next.status!=='AVAILABLE'||next.active===false||next.id===card.id) throw new Error('Pilih kartu pengganti yang aktif dan tersedia.');
+                    remember(next);card.status='AVAILABLE';card.holderName=null;card.balance=newBal;next.status='BORROWED';next.holderName=oldHolder;
+                    updates.push(updateOf(card,'BORROWED',oldHolder),updateOf(next,'AVAILABLE'));
+                    newRecap={id:`ETL-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,etollId:card.id,relatedEtollId:next.id,
+                        cardName:`${card.name} ➔ ${next.name}`,action:'SWAP',holderName:oldHolder,balanceStart:oldBal,balanceEnd:newBal,
+                        amountSpent:spent,notes:`Tukar kartu pool ke ${next.name}. ${notes}`,timestamp:new Date().toISOString(),...getGarasikuDeviceMeta()};
+                    successTitle='Kartu Ditukar';successMessage=`${card.name} diganti ${next.name} untuk ${oldHolder}.`;
+                    notice={title:'Tukar Kartu Pool Garasi',notes,lines:`Kartu lama: ${escapeTg(card.name)}\nKartu baru: ${escapeTg(next.name)}\nDriver: ${escapeTg(oldHolder)}\nTerpakai: Rp ${spent.toLocaleString('id-ID')}`};
+                } else throw new Error('Mode pertukaran tidak dikenal.');
+                const bridge=window.FirebaseBridge;
+                if(!bridge||typeof bridge.saveEtollCardStates!=='function') throw new Error('Penyimpanan transaksi E-Toll Firebase belum siap.');
+                await bridge.saveEtollCardStates(updates,newRecap);
+                try{localStorage.setItem('garasiku_etolls',JSON.stringify(window.etolls));}catch(_){}
+                try{localStorage.setItem('garasiku_etoll_logs',JSON.stringify(window.etollLogs||[]));}catch(_){}
+                closeModal('modal-swap-etoll');openStatDetail('etoll');renderAll();showToast(successTitle,successMessage,'success');
+                if(notice&&window.telegramConfig.notifyEtoll!==false&&window.telegramConfig.botToken&&window.telegramConfig.chatId)
+                    sendTelegramEtollSwapNotification(notice.title,notice.lines,notice.notes);
+            } catch(error) {
+                snapshots.forEach((snapshot,id)=>{const live=window.etolls.find(x=>x.id===id);if(live)Object.assign(live,snapshot);});
+                if(newRecap)window.etollLogs=(window.etollLogs||[]).filter(x=>x.id!==newRecap.id);
+                renderAll();showToast('Transaksi E-Toll Gagal',error?.message||'Firebase belum mengonfirmasi transaksi. Status kartu tidak diubah.','error');
+            } finally { setEtollFormSaving(event,false); }
         }
 
         async function migrateEtollHistoryToEfficientStorage() {
@@ -5997,8 +5952,7 @@
                     }
                     return;
                 }
-                rows.push({ borrow: null, return: null, activity: log });
-            });
+                rows.push({ borrow: null, return: null, activity: log });            });
 
             return rows.sort((a, b) => {
                 const at = new Date((a.return || a.borrow || a.activity)?.timestamp || 0).getTime();
