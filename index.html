@@ -3339,16 +3339,14 @@
             },
 
             normalizeMasterCards(data) {
-                if (Array.isArray(data)) return data;
-                // RTDB dapat mengembalikan node cards sebagai object keyed-by-ID,
-                // bukan array. Pertahankan key Firebase sebagai ID permanen.
-                if (data && typeof data === 'object') {
-                    return Object.entries(data).map(([key, value]) => {
-                        if (!value || typeof value !== 'object') return null;
-                        return { ...value, id: String(value.id || key) };
-                    }).filter(Boolean);
-                }
-                return null;
+                // Format resmi master RekapToll hanya OBJECT keyed-by-ID.
+                // ARRAY lama harus dimigrasikan dari aplikasi RekapToll oleh Admin.
+                if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+                return Object.entries(data).map(([key, value]) => {
+                    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+                    // Key Firebase adalah identitas otoritatif; field id tidak boleh menimpanya.
+                    return { ...value, id: String(key) };
+                }).filter(Boolean);
             },
 
             async sync(sourceData = undefined) {
@@ -3474,8 +3472,8 @@
                     const db = sdk.getDatabase(this.authApp);
                     this.masterUnsubscriber = sdk.onRtdbValue(sdk.rtdbRef(db, this.sourcePath), (snapshot) => {
                         const data = snapshot.val();
-                        if (!data || typeof data !== 'object') {
-                            console.warn("Node master kartu E-Toll RekapToll kosong/tidak valid; data terakhir dipertahankan.");
+                        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+                            console.error("Format master E-Toll harus OBJECT keyed-by-ID. Buka RekapToll dengan akun Admin untuk migrasi format master.");
                             return;
                         }
                         this.sync(data);
