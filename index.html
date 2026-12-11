@@ -1197,8 +1197,7 @@
                 <button onclick="closeModal('modal-swap-etoll'); openStatDetail('etoll');" class="text-white/80 hover:text-white text-xl font-bold">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
-            </div>            <form onsubmit="handleSwapEtoll(event)" class="p-5 sm:p-6 space-y-3.5 text-xs">                <input type="hidden" id="swap-etoll-id">
-                
+            </div>            <form onsubmit="handleSwapEtoll(event)" class="p-5 sm:p-6 space-y-3.5 text-xs">                <input type="hidden" id="swap-etoll-id">                
                 <div class="flex items-center space-x-1.5 p-1 bg-dark-card rounded-xl border border-dark-border">
                     <button type="button" id="btn-swap-to-off" onclick="setSwapMode('off_swap')" class="flex-1 py-1.5 rounded-lg font-bold bg-blue-600 text-white shadow-sm">Tukar ke OFF</button>
                     <button type="button" id="btn-swap-to-driver" onclick="setSwapMode('driver')" class="flex-1 py-1.5 rounded-lg font-bold text-slate-400 hover:text-white">Oper ke Driver</button>
@@ -1982,6 +1981,18 @@
                     if (stateItem.status === 'BORROWED' && currentStatus === 'BORROWED') {
                         throw new Error('Kartu sudah berstatus dipinjam di Firebase. Hindari transaksi ganda.');
                     }
+                    // Cek pemegang pada data server di dalam transaksi, bukan hanya cache perangkat.
+                    // Ini mencegah dua perangkat menyerahkan kartu berbeda kepada driver yang sama.
+                    if (stateItem.status === 'BORROWED') {
+                        const requestedHolder = normalizeEtollHolderName(stateItem.holderName);
+                        if (!requestedHolder) throw new Error('Nama pemegang kartu wajib diisi');
+                        for (const [otherKey, otherState] of Object.entries(latestState)) {
+                            if (otherKey === safeKey || otherState?.status !== 'BORROWED') continue;
+                            if (normalizeEtollHolderName(otherState?.holderName) === requestedHolder) {
+                                throw new Error('Driver sudah memegang kartu E-Toll lain di Firebase. Muat ulang data.');
+                            }
+                        }
+                    }
                     const patch = {
                         etollState: { ...latestState, [safeKey]: { ...stateItem, updatedAt: new Date().toISOString() } },
                         updatedAt: new Date().toISOString()
@@ -2397,8 +2408,7 @@
                     (window.etolls || []).forEach(card => {
                         const sourceId = String(card.sourceCardId || '').trim();
                         const number = String(card.cardNo || '').replace(/\D/g, '');                        const item = state[sourceId] || state[number] || state[String(card.id || '')];
-                        if (!item) return;
-                        const status = item.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE';
+                        if (!item) return;                        const status = item.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE';
                         const holderName = status === 'BORROWED' ? (item.holderName || null) : null;
                         const balance = Number.isFinite(Number(item.balance)) ? Number(item.balance) : 0;
                         const active = item.active !== false;
@@ -3597,8 +3607,7 @@
         var activeStatType = "total";
         let driverInputMode = "registered";        let swapMode = "off_swap";
         let cloudSaveTimer = null;
-        let localWriteAt = 0;
-        let checkoutSaveInProgress = false;
+        let localWriteAt = 0;        let checkoutSaveInProgress = false;
         let checkinSaveInProgress = false;
 
         async function saveToStorage(options = {}) {
@@ -4797,8 +4806,7 @@
                 const matchSearch = String(l.plate || '').toLowerCase().includes(searchQuery) ||                                    String(l.driverName || '').toLowerCase().includes(searchQuery) ||
                                     String(l.destination || '').toLowerCase().includes(searchQuery);
                 const matchStatus = statusFilter === 'ALL' || l.status === statusFilter;
-                
-                let matchDate = true;
+                                let matchDate = true;
                 const tripDate = l.timeOut ? l.timeOut.slice(0, 10) : '';
                 if (startDate && tripDate < startDate) matchDate = false;
                 if (endDate && tripDate > endDate) matchDate = false;
@@ -5998,7 +6006,6 @@
                 openAdminAuthModal(() => deleteEtollRecapRow(borrowId, returnId, activityId));
                 return;
             }
-
             const ids = [borrowId, returnId, activityId].filter(Boolean);
             if (!ids.length) {
                 showToast("Data Tidak Ditemukan", "Mutasi E-Toll tidak memiliki ID yang dapat dihapus.", "warning");
