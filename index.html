@@ -3368,8 +3368,11 @@
                     });
 
                     const masterCards = uniqueSourceCards.map((sourceCard, index) => {
-                        const sourceId = String(sourceCard.id || `source-${index + 1}`);
                         const cleanNumber = this.normalizeNumber(sourceCard.number);
+                        // Gunakan ID permanen dari RekapToll. Jika record lama tidak punya ID,
+                        // nomor kartu ternormalisasi menjadi fallback stabil lintas perangkat;
+                        // jangan memakai urutan array karena urutan dapat berubah antar pembacaan.
+                        const sourceId = String(sourceCard.id || (cleanNumber ? `card-${cleanNumber}` : `source-${index + 1}`));
                         const old = bySourceId.get(sourceId) || (cleanNumber ? byNumber.get(cleanNumber) : null) || {};
                         // Prefer canonical sourceId state. Use number-key legacy state only if
                         // canonical state is absent; do not let stale aliases silently override it.
