@@ -3368,7 +3368,7 @@
                         // Prefer canonical sourceId state. Use number-key legacy state only if
                         // canonical state is absent; do not let stale aliases silently override it.
                         const canonicalCloud = cloudState[sourceId];
-                        const legacyCloud = cleanNumber ? cloudState[cleanNumber] : null;
+                        const legacyCloud = (cleanNumber ? cloudState[cleanNumber] : null) || cloudState[String(old.id || '')];
                         const cloud = canonicalCloud && typeof canonicalCloud === 'object'
                             ? canonicalCloud
                             : (legacyCloud && typeof legacyCloud === 'object' ? legacyCloud : {});
