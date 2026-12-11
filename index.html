@@ -3305,7 +3305,7 @@
             async syncMonthlyTopups() {
                 const monthKey = this.getLocalMonthKey();
                 const data = await this.readSourceJson(`transactionsByMonth/${monthKey}`);
-                const rows = Array.isArray(data) ? data : (data && typeof data === 'object' ? Object.values(data) : []);
+                if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Format transaksi Cloudflare tidak valid; harus OBJECT keyed-by-transaction-ID.');\n                const rows = Object.values(data);
                 const totals = {};
                 const seen = new Set();
                 rows.forEach(tx => {
@@ -3339,19 +3339,22 @@
             },
 
             normalizeMasterCards(data) {
-                // Format resmi master RekapToll hanya OBJECT keyed-by-ID.
-                // ARRAY lama harus dimigrasikan dari aplikasi RekapToll oleh Admin.
-                if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-                return Object.entries(data).map(([key, value]) => {
-                    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-                    // Key Firebase adalah identitas otoritatif; field id tidak boleh menimpanya.
-                    return { ...value, id: String(key) };
-                }).filter(Boolean);
+                // Cloudflare Worker menetapkan /cards sebagai ARRAY. OBJECT tidak dibaca.
+                if (!Array.isArray(data)) return null;
+                const ids = new Set(), numbers = new Set(), cards = [];
+                data.forEach(card => {
+                    if (!card || typeof card !== 'object' || Array.isArray(card)) return;
+                    const id = String(card.id || '').trim();
+                    const number = this.normalizeNumber(card.number || card.etollNumber || card.cardNumber);
+                    if (!id || !number || ids.has(id) || numbers.has(number)) return;
+                    ids.add(id); numbers.add(number); cards.push({ ...card, id });
+                });
+                return cards;
             },
 
             async sync(sourceData = undefined) {
                 if (this.syncing) {
-                    if (sourceData && typeof sourceData === 'object' && !Array.isArray(sourceData)) this.pendingMasterData = sourceData;
+                    if (Array.isArray(sourceData)) this.pendingMasterData = sourceData;
                     return;
                 }
                 this.syncing = true;
@@ -3359,7 +3362,7 @@
                     const rawData = sourceData === undefined ? await this.readSourceJson(this.sourcePath) : sourceData;
                     const data = this.normalizeMasterCards(rawData);
                     if (!data) {
-                        throw new Error('Format master kartu RekapToll tidak valid (harus OBJECT keyed-by-ID).');
+                        throw new Error('Format master kartu RekapToll tidak valid; Cloudflare menggunakan ARRAY. Data OBJECT tidak dibaca.');
                     }
 
                     const previous = Array.isArray(window.etolls) ? window.etolls : [];
@@ -3367,7 +3370,7 @@
                     const byNumber = new Map(previous.map(c => [this.normalizeNumber(c.cardNo), c]));
                     const cloudState = window.cloudEtollState || {};
 
-                    // Satu record OBJECT = satu kartu. ID key Firebase adalah identitas unik.
+                    // Satu elemen ARRAY = satu kartu. Field id di dalam elemen adalah identitas unik.
                     // Jangan deduplikasi berdasarkan nomor kartu: dua record dengan ID berbeda
                     // tetap harus dihitung sebagai dua kartu, walaupun nomor perlu diperiksa admin.
                     const uniqueSourceCards = data.filter(card => card && typeof card === 'object' && card.id);
@@ -3377,7 +3380,7 @@
                         // Gunakan ID permanen dari RekapToll. Jika record lama tidak punya ID,
                         // nomor kartu ternormalisasi menjadi fallback stabil lintas perangkat;
                         // jangan memakai urutan array karena urutan dapat berubah antar pembacaan.
-                        const sourceId = String(sourceCard.id || (cleanNumber ? `card-${cleanNumber}` : `source-${index + 1}`));
+                        const sourceId = String(sourceCard.id);
                         const old = bySourceId.get(sourceId) || (cleanNumber ? byNumber.get(cleanNumber) : null) || {};
                         // Prefer canonical sourceId state. Use number-key legacy state only if
                         // canonical state is absent; do not let stale aliases silently override it.
