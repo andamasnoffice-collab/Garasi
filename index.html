@@ -1875,6 +1875,7 @@
     <script type="module">
         import { initializeApp, getApps, getApp, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getDatabase, ref as rtdbRef, onValue as onRtdbValue } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
         import { initializeFirestore, getFirestore, collection, doc, setDoc, getDoc, getDocs, getDocFromServer, getDocsFromServer, query, where, writeBatch, deleteDoc, deleteField, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         // Ekspos helper yang dipakai oleh skrip UI non-module untuk tes koneksi.
         // Import ES module tidak otomatis tersedia pada scope window.
@@ -1884,7 +1885,7 @@
         // Bridge aman antara ES module Firebase dan skrip UI klasik di bawahnya.
         // Import module tidak otomatis menjadi variabel global.
         window.__garasikuFirebaseSDK = Object.freeze({
-            initializeApp, getApps, getAuth, signInAnonymously
+            initializeApp, getApps, getAuth, signInAnonymously, getDatabase, rtdbRef, onRtdbValue
         });
 
         // Konfigurasi default resmi GarasiKu: proyek yang sudah dikonfirmasi online.
@@ -3261,6 +3262,7 @@
             lastSuccess: null,
             monthlyTopupsByNumber: {},
             monthlyTopupMonth: '',
+            masterUnsubscriber: null,
 
             async getReadToken() {
                 if (!this.authReady) {
@@ -3335,11 +3337,11 @@
                 return String(value || '').replace(/\D/g, '');
             },
 
-            async sync() {
+            async sync(sourceData = undefined) {
                 if (this.syncing) return;
                 this.syncing = true;
                 try {
-                    const data = await this.readSourceJson(this.sourcePath);
+                    const data = sourceData === undefined ? await this.readSourceJson(this.sourcePath) : sourceData;
                     if (!Array.isArray(data)) {
                         throw new Error('Format master kartu RekapToll bukan array.');
                     }
@@ -3426,12 +3428,32 @@
                 }
             },
 
-            start() {
-                // FIX52: satu kali baca saat aplikasi dibuka.
-                // Tidak ada polling 10 detik agar bandwidth RTDB RekapToll hemat.
+            async start() {
+                // Dengarkan perubahan master kartu langsung dari RTDB RekapToll.
+                // Satu koneksi realtime menggantikan polling berkala dan menjaga jumlah kartu
+                // tetap sama pada semua perangkat tanpa menambah operasi tulis.
                 clearInterval(this.timer);
                 this.timer = null;
-                this.sync();
+                if (this.masterUnsubscriber) return;
+                try {
+                    await this.getReadToken();
+                    const sdk = window.__garasikuFirebaseSDK;
+                    const db = sdk.getDatabase(this.authApp);
+                    this.masterUnsubscriber = sdk.onRtdbValue(sdk.rtdbRef(db, this.sourcePath), (snapshot) => {
+                        const data = snapshot.val();
+                        if (!Array.isArray(data)) {
+                            console.warn("Master kartu E-Toll RekapToll tidak berbentuk array; data terakhir dipertahankan.");
+                            return;
+                        }
+                        this.sync(data);
+                    }, (error) => {
+                        console.warn("Listener master kartu E-Toll RekapToll gagal:", error?.message || error);
+                    });
+                } catch (error) {
+                    console.warn("Realtime master E-Toll gagal dimulai:", error?.message || error);
+                    // Fallback satu kali baca; tidak memakai polling atau menimpa data dengan cache kosong.
+                    await this.sync().catch(syncError => console.warn("Baca master E-Toll gagal:", syncError?.message || syncError));
+                }
             },
             refreshNow() {
                 return this.sync();
