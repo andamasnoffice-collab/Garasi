@@ -3351,7 +3351,7 @@
 
             async sync(sourceData = undefined) {
                 if (this.syncing) {
-                    if (Array.isArray(sourceData)) this.pendingMasterData = sourceData;
+                    if (sourceData && typeof sourceData === 'object' && !Array.isArray(sourceData)) this.pendingMasterData = sourceData;
                     return;
                 }
                 this.syncing = true;
@@ -3359,7 +3359,7 @@
                     const rawData = sourceData === undefined ? await this.readSourceJson(this.sourcePath) : sourceData;
                     const data = this.normalizeMasterCards(rawData);
                     if (!data) {
-                        throw new Error('Format master kartu RekapToll tidak valid (harus array atau object kartu).');
+                        throw new Error('Format master kartu RekapToll tidak valid (harus OBJECT keyed-by-ID).');
                     }
 
                     const previous = Array.isArray(window.etolls) ? window.etolls : [];
@@ -3451,7 +3451,7 @@
                     // Jika sumber sedang offline, gunakan cache terakhir agar operasional tidak hilang.
                 } finally {
                     this.syncing = false;
-                    if (Array.isArray(this.pendingMasterData)) {
+                    if (this.pendingMasterData && typeof this.pendingMasterData === 'object' && !Array.isArray(this.pendingMasterData)) {
                         const latestData = this.pendingMasterData;
                         this.pendingMasterData = null;
                         this.sync(latestData);
