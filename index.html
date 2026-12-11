@@ -2392,60 +2392,70 @@
             removePendingGateLog() {},
             mergePendingGateLogs(cloudLogs) { return cloudLogs; },
 
-            // E-Toll: shared_state.etollState adalah sumber kebenaran operasional bersama.
-            // Listener hanya memantau dokumen kecil shared_state; tidak membaca ulang master RekapToll.
-            startEtollStateRealtimeSync() {
-                if (!this.db || this.etollStateUnsubscriber) return;
+            // Satu listener untuk shared_state: status E-Toll dan pengaturan kendaraan
+            // berasal dari dokumen yang sama. Menggabungkannya menghindari dua stream
+            // Firestore identik dan memastikan kedua bagian diterapkan dari snapshot yang sama.
+            startSharedStateRealtimeSync() {
+                if (!this.db || this.sharedStateUnsubscriber) return;
                 const ref = doc(this.db, 'garasiku_fleet', 'shared_state');
-                this.etollStateUnsubscriber = onSnapshot(ref, { includeMetadataChanges: false }, (snap) => {
-                    // Jangan terapkan snapshot lokal yang masih pending; tunggu konfirmasi server.
+                this.sharedStateUnsubscriber = onSnapshot(ref, { includeMetadataChanges: false }, (snap) => {
                     if (!snap.exists() || snap.metadata?.hasPendingWrites) return;
                     const data = snap.data() || {};
-                    if (!data.etollState || typeof data.etollState !== 'object') return;
-                    window.cloudEtollState = data.etollState;
-                    const state = data.etollState;
-                    let changed = false;
-                    (window.etolls || []).forEach(card => {
-                        const sourceId = String(card.sourceCardId || '').trim();
-                        const number = String(card.cardNo || '').replace(/\D/g, '');                        const item = state[sourceId] || state[number] || state[String(card.id || '')];
-                        if (!item) return;                        const status = item.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE';
-                        const holderName = status === 'BORROWED' ? (item.holderName || null) : null;
-                        const balance = Number.isFinite(Number(item.balance)) ? Number(item.balance) : 0;
-                        const active = item.active !== false;
-                        if (card.status !== status || (card.holderName || null) !== holderName || Number(card.balance || 0) !== balance || (card.active !== false) !== active) changed = true;
-                        card.status = status; card.holderName = holderName; card.balance = balance; card.active = active;
-                        if (item.nopol != null) card.nopol = String(item.nopol);
-                        if (item.color != null) card.color = String(item.color);
-                    });
-                    if (changed) {
-                        try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls || [])); } catch (e) {}
-                        if (typeof renderAll === 'function') renderAll();
-                        if (typeof activeStatType !== 'undefined' && activeStatType === 'etoll' && typeof renderStatModalContent === 'function') {
-                            const modal = document.getElementById('modal-stat-detail');
-                            if (modal && !modal.classList.contains('hidden')) renderStatModalContent(document.getElementById('stat-modal-search')?.value?.toLowerCase().trim() || '');
+                    let shouldRender = false;
+                    let etollChanged = false;
+
+                    if (data.etollState && typeof data.etollState === 'object') {
+                        window.cloudEtollState = data.etollState;
+                        const state = data.etollState;
+                        (window.etolls || []).forEach(card => {
+                            const sourceId = String(card.sourceCardId || '').trim();
+                            const number = String(card.cardNo || '').replace(/\\D/g, '');
+                            const item = state[sourceId] || state[number] || state[String(card.id || '')];
+                            if (!item) return;
+                            const status = item.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE';
+                            const holderName = status === 'BORROWED' ? (item.holderName || null) : null;
+                            const balance = Number.isFinite(Number(item.balance)) ? Number(item.balance) : 0;
+                            const active = item.active !== false;
+                            if (card.status !== status || (card.holderName || null) !== holderName ||
+                                Number(card.balance || 0) !== balance || (card.active !== false) !== active ||
+                                (item.nopol != null && String(card.nopol || '') !== String(item.nopol)) ||
+                                (item.color != null && String(card.color || '') !== String(item.color))) {
+                                etollChanged = true;
+                            }
+                            card.status = status;
+                            card.holderName = holderName;
+                            card.balance = balance;
+                            card.active = active;
+                            if (item.nopol != null) card.nopol = String(item.nopol);
+                            if (item.color != null) card.color = String(item.color);
+                        });
+                        if (etollChanged) {
+                            try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls || [])); } catch (_) {}
+                            shouldRender = true;
+                        }
+                    }
+
+                    if (data.vehicleSettings && typeof data.vehicleSettings === 'object') {
+                        const nextSettings = data.vehicleSettings;
+                        const changed = JSON.stringify(window.vehicleSettings || {}) !== JSON.stringify(nextSettings);
+                        if (changed) {
+                            window.vehicleSettings = nextSettings;
+                            try { localStorage.setItem('garasiku_vehicle_settings', JSON.stringify(nextSettings)); } catch (_) {}
+                            if (typeof applyVehicleSettingsToMaster === 'function') applyVehicleSettingsToMaster();
+                            shouldRender = true;
+                        }
+                    }
+
+                    if (shouldRender && typeof renderAll === 'function') renderAll();
+                    if (etollChanged && typeof activeStatType !== 'undefined' &&
+                        activeStatType === 'etoll' && typeof renderStatModalContent === 'function') {
+                        const modal = document.getElementById('modal-stat-detail');
+                        if (modal && !modal.classList.contains('hidden')) {
+                            renderStatModalContent(document.getElementById('stat-modal-search')?.value?.toLowerCase().trim() || '');
                         }
                     }
                 }, (error) => {
-                    console.warn('Listener status E-Toll gagal:', error);
-                });
-            },
-
-            // Listener khusus pengaturan ON/OFF kendaraan supaya perubahan Admin
-            // muncul di perangkat lain tanpa menunggu halaman dibuka ulang.
-            // Hanya vehicleSettings yang diterapkan; field lain tidak disentuh.
-            startVehicleSettingsRealtimeSync() {
-                if (!this.db || this.vehicleSettingsUnsubscriber) return;
-                const ref = doc(this.db, 'garasiku_fleet', 'shared_state');
-                this.vehicleSettingsUnsubscriber = onSnapshot(ref, { includeMetadataChanges: false }, (snap) => {
-                    if (!snap.exists() || snap.metadata?.hasPendingWrites) return;
-                    const data = snap.data() || {};
-                    if (!data.vehicleSettings || typeof data.vehicleSettings !== 'object') return;
-                    window.vehicleSettings = data.vehicleSettings;
-                    try { localStorage.setItem('garasiku_vehicle_settings', JSON.stringify(data.vehicleSettings)); } catch (_) {}
-                    if (typeof applyVehicleSettingsToMaster === 'function') applyVehicleSettingsToMaster();
-                    if (typeof renderAll === 'function') renderAll();
-                }, (error) => {
-                    console.warn('Listener status kendaraan gagal:', error);
+                    console.warn('Listener shared_state gagal:', error);
                 });
             },
 
@@ -6560,7 +6570,7 @@
             if (window.FirebaseBridge) {
                 window.FirebaseBridge.unsubscribers.forEach(unsub => unsub && unsub());
                 window.FirebaseBridge.unsubscribers = [];
-                if (window.FirebaseBridge.etollStateUnsubscriber) { try { window.FirebaseBridge.etollStateUnsubscriber(); } catch (e) {} window.FirebaseBridge.etollStateUnsubscriber = null; }
+                if (window.FirebaseBridge.sharedStateUnsubscriber) { try { window.FirebaseBridge.sharedStateUnsubscriber(); } catch (e) {} window.FirebaseBridge.sharedStateUnsubscriber = null; }
                 window.FirebaseBridge.isConnected = false;
                 window.FirebaseBridge.lastSyncTime = null;
                 window.FirebaseBridge.db = null;
