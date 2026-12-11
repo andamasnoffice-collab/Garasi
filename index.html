@@ -1943,8 +1943,7 @@
             currentUser: null,
             unsubscribers: [],
             gateLogsUnsubscriber: null,
-            etollStateUnsubscriber: null,
-            vehicleSettingsUnsubscriber: null,
+            sharedStateUnsubscriber: null,
             driverMasterUnsubscriber: null,
             isConnected: false,
             lastSyncTime: null,
@@ -2100,8 +2099,8 @@
                     if (this.app && this.configProjectId && this.configProjectId !== config.projectId) {
                         this.unsubscribers.forEach(unsub => unsub && unsub());
                         this.unsubscribers = [];
-                        if (this.etollStateUnsubscriber) { try { this.etollStateUnsubscriber(); } catch (e) {} this.etollStateUnsubscriber = null; }
-                        if (this.vehicleSettingsUnsubscriber) { try { this.vehicleSettingsUnsubscriber(); } catch (e) {} this.vehicleSettingsUnsubscriber = null; }
+                        if (this.sharedStateUnsubscriber) { try { this.sharedStateUnsubscriber(); } catch (e) {} this.sharedStateUnsubscriber = null; }
+                        if (this.sharedStateUnsubscriber) { try { this.sharedStateUnsubscriber(); } catch (e) {} this.sharedStateUnsubscriber = null; }
                         if (this.driverMasterUnsubscriber) { try { this.driverMasterUnsubscriber(); } catch (e) {} this.driverMasterUnsubscriber = null; }
                         if (this.gateLogsUnsubscriber) {
                             try { this.gateLogsUnsubscriber(); } catch (e) {}
@@ -2476,8 +2475,8 @@
                     // Baca registrasi nama perangkat satu kali saat startup agar nama dari
                     // perangkat lain segera muncul pada logbook tanpa polling berulang.
                     try { await this.loadDeviceRegistrations(); }                    catch (registryError) { console.warn('Daftar nama perangkat belum dapat dimuat:', registryError); }
-                    this.startEtollStateRealtimeSync();
-                    this.startVehicleSettingsRealtimeSync();
+                    this.startSharedStateRealtimeSync();
+                    
                     try { await this.loadDriverMaster(); this.startDriverMasterRealtimeSync(); }
                     catch (driverError) {
                         console.warn('Master driver GarasiKu belum dapat dimuat:', driverError);
