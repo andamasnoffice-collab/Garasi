@@ -3263,6 +3263,7 @@
             monthlyTopupsByNumber: {},
             monthlyTopupMonth: '',
             masterUnsubscriber: null,
+            pendingMasterData: null,
 
             async getReadToken() {
                 if (!this.authReady) {
@@ -3338,7 +3339,10 @@
             },
 
             async sync(sourceData = undefined) {
-                if (this.syncing) return;
+                if (this.syncing) {
+                    if (Array.isArray(sourceData)) this.pendingMasterData = sourceData;
+                    return;
+                }
                 this.syncing = true;
                 try {
                     const data = sourceData === undefined ? await this.readSourceJson(this.sourcePath) : sourceData;
@@ -3406,7 +3410,14 @@
                     // Ambil total pengisian bulan berjalan dari database RekapToll.
                     // Jika transaksi gagal dibaca, kartu tetap tampil dan nilai tidak disamarkan sebagai saldo.
                     try {
-                        await this.syncMonthlyTopups();
+                        if (this.monthlyTopupMonth !== this.getLocalMonthKey()) {
+                            await this.syncMonthlyTopups();
+                        } else {
+                            (window.etolls || []).forEach(card => {
+                                const number = this.normalizeNumber(card.cardNo || card.number);
+                                card.monthlyTopupTotal = number ? (this.monthlyTopupsByNumber[number] || 0) : 0;
+                            });
+                        }
                     } catch (topupError) {
                         console.warn('Total pengisian E-Toll bulan ini belum dapat dibaca dari RekapToll:', topupError);
                         // Jangan tampilkan cache lokal sebagai angka resmi terbaru.
@@ -3425,6 +3436,11 @@
                     // Jika sumber sedang offline, gunakan cache terakhir agar operasional tidak hilang.
                 } finally {
                     this.syncing = false;
+                    if (Array.isArray(this.pendingMasterData)) {
+                        const latestData = this.pendingMasterData;
+                        this.pendingMasterData = null;
+                        this.sync(latestData);
+                    }
                 }
             },
 
