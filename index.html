@@ -3305,7 +3305,8 @@
             async syncMonthlyTopups() {
                 const monthKey = this.getLocalMonthKey();
                 const data = await this.readSourceJson(`transactionsByMonth/${monthKey}`);
-                if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Format transaksi Cloudflare tidak valid; harus OBJECT keyed-by-transaction-ID.');\n                const rows = Object.values(data);
+                if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Format transaksi Cloudflare tidak valid; harus OBJECT keyed-by-transaction-ID.');
+                const rows = Object.values(data);
                 const totals = {};
                 const seen = new Set();
                 rows.forEach(tx => {
