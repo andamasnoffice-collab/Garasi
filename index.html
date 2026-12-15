@@ -807,17 +807,9 @@
                 <!-- KPI Summary Cards E-Toll -->
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div class="p-3.5 bg-dark-card rounded-2xl border border-dark-border">
-                        <span class="text-[11px] text-slate-400">Total Saldo Terpakai (Toll)</span>
-                        <h4 id="etoll-recap-total-spent" class="text-lg sm:text-xl font-black text-rose-400 font-mono mt-1">Rp 0</h4>
+                        <span class="text-[11px] text-slate-400">Total Aktivitas</span><h4 id="etoll-recap-total-tx" class="text-lg sm:text-xl font-black text-cyan-400 font-mono mt-1">0 Aktivitas</h4>
                     </div>
-                    <div class="p-3.5 bg-dark-card rounded-2xl border border-dark-border">
-                        <span class="text-[11px] text-slate-400">Total Transaksi Mutasi</span>
-                        <h4 id="etoll-recap-total-tx" class="text-lg sm:text-xl font-black text-cyan-400 font-mono mt-1">0 Aktivitas</h4>
-                    </div>
-                    <div class="p-3.5 bg-dark-card rounded-2xl border border-dark-border">
-                        <span class="text-[11px] text-slate-400">Saldo Pool Saat Ini</span>
-                        <h4 id="etoll-recap-pool-balance" class="text-lg sm:text-xl font-black text-emerald-400 font-mono mt-1">Rp 0</h4>
-                    </div>
+                    <div class="p-3.5 bg-dark-card rounded-2xl border border-dark-border"><span class="text-[11px] text-slate-400">Total Pengisian Bulanan</span><h4 id="etoll-recap-monthly-topup" class="text-lg sm:text-xl font-black text-emerald-400 font-mono mt-1">Rp 0</h4></div>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2 mb-3">
@@ -860,9 +852,6 @@
                                 <th class="p-3">Waktu Kejadian</th>
                                 <th class="p-3">Aktivitas</th>
                                 <th class="p-3">Pengemudi / Pemegang</th>
-                                <th class="p-3">Saldo Awal</th>
-                                <th class="p-3">Saldo Akhir</th>
-                                <th class="p-3">Terpakai</th>
                                 <th class="p-3">Keterangan</th>
                                 <th class="p-3 text-center admin-col">Admin</th>
                             </tr>
@@ -1066,10 +1055,7 @@
                             <option value="Lainnya">Lainnya</option>
                         </select>
                     </div>
-                    <div>
-                        <label class="block font-semibold text-slate-200 mb-1">Saldo Awal (Rp)</label>
-                        <input type="number" id="etoll-balance" required min="0" value="100000" class="w-full px-3 py-2 rounded-xl border border-dark-border bg-dark-card text-slate-100 font-mono focus:ring-2 focus:ring-teal-500/40">
-                    </div>
+                    
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-200 mb-1">Nomor Fisik Kartu (Opsional)</label>
@@ -1109,10 +1095,7 @@
                             <option value="Lainnya">Lainnya</option>
                         </select>
                     </div>
-                    <div>
-                        <label class="block font-semibold text-slate-200 mb-1">Saldo Kartu (Rp)</label>
-                        <input type="number" id="edit-etoll-balance" required min="0" class="w-full px-3 py-2 rounded-xl border border-dark-border bg-dark-card text-slate-100 font-mono focus:ring-2 focus:ring-indigo-500/40">
-                    </div>
+                    
                 </div>
                 <div>
                     <label class="block font-semibold text-slate-200 mb-1">Nomor Fisik Kartu</label>
@@ -1172,12 +1155,9 @@
                 <input type="hidden" id="return-etoll-id">
                 <div class="bg-emerald-950/40 p-3 rounded-xl border border-emerald-800/40 text-emerald-300 space-y-1">
                     <div><span class="text-slate-400">Pemegang:</span> <strong id="return-holder-name" class="text-emerald-300">-</strong></div>
-                    <div><span class="text-slate-400">Saldo Awal:</span> <strong id="return-balance-curr" class="font-mono text-emerald-300">Rp 0</strong></div>
+                    
                 </div>
-                <div>
-                    <label class="block font-semibold text-slate-200 mb-1">Update Sisa Saldo Akhir (Rp)</label>
-                    <input type="number" id="return-etoll-new-balance" min="0" placeholder="Biarkan kosong jika saldo tetap" class="w-full px-3 py-2 rounded-xl border border-dark-border bg-dark-card text-slate-100 font-mono focus:ring-2 focus:ring-emerald-500/40">
-                </div>
+                
                 <div class="pt-2 flex justify-end space-x-2">
                     <button type="button" onclick="closeModal('modal-return-etoll'); openStatDetail('etoll');" class="px-4 py-2 rounded-xl border border-dark-border text-slate-300">Batal</button>
                     <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">Simpan Pengembalian</button>
@@ -1207,13 +1187,10 @@
                 <div class="bg-dark-card p-3 rounded-xl border border-dark-border space-y-1 text-slate-300">
                     <div><span class="text-slate-400">Kartu Terpilih:</span> <strong id="swap-info-card" class="text-cyan-300">-</strong></div>
                     <div><span class="text-slate-400">Pemegang / Lokasi:</span> <strong id="swap-info-holder" class="text-white">-</strong></div>
-                    <div><span class="text-slate-400">Saldo Awal:</span> <strong id="swap-info-balance" class="font-mono text-emerald-400">Rp 0</strong></div>
+                    
                 </div>
 
-                <div>
-                    <label class="block font-semibold text-slate-200 mb-1">Update Sisa Saldo Saat Tukar (Rp)</label>
-                    <input type="number" id="swap-balance-current" min="0" placeholder="Ketik saldo saat ini jika sudah dipakai" class="w-full px-3 py-2 rounded-xl border border-dark-border bg-dark-card text-slate-100 font-mono focus:ring-2 focus:ring-blue-500/40">
-                </div>
+                
 
                 <!-- Mode 1: Tukar ke Kartu Cadangan OFF (Tetap Kuota Kartu ON Konstan) -->
                 <div id="swap-box-off-swap" class="space-y-2">
