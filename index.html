@@ -5647,7 +5647,6 @@
             const cardSelect = document.getElementById('swap-select-new-card');
             const poolCards = window.etolls.filter(e => e.status === 'AVAILABLE' && e.active !== false && e.id !== card.id);
             cardSelect.innerHTML = '<option value="">-- Pilih Kartu Pengganti di Garasi --</option>' +
-                poolCards.map(c => `<option value="${c.id}">${c.name} (Saldo: Rp ${(Number(c.balance) || 0).toLocaleString('id-ID')})</option>`).join('');
 
             setSwapMode('off_swap');
             openModal('modal-swap-etoll');
@@ -5880,19 +5879,17 @@
                 return matchSearch && matchCard && matchAction;
             });
 
-            const totalPool = window.etolls.reduce((sum, e) => sum + (Number(e.balance) || 0), 0);
-            document.getElementById('etoll-recap-total-spent').innerText = `Rp ${totalSpent.toLocaleString('id-ID')}`;
             document.getElementById('etoll-recap-total-tx').innerText = `${window.etollLogs.length} Aktivitas`;
-            document.getElementById('etoll-recap-pool-balance').innerText = `Rp ${totalPool.toLocaleString('id-ID')}`;
+            const monthlyTotal = (window.etolls || []).reduce((sum, card) => sum + (Number(card.monthlyTopupTotal) || 0), 0);
+            document.getElementById('etoll-recap-monthly-topup').innerText = 'Rp ' + monthlyTotal.toLocaleString('id-ID');
 
             tbody.innerHTML = '';
             if (filtered.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="9" class="p-8 text-center text-slate-400">Belum ada catatan mutasi E-Toll.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400">Belum ada catatan mutasi E-Toll.</td></tr>`;
                 return;
             }
 
             const esc = value => String(value ?? '-').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-            const money = value => `Rp ${(Number(value) || 0).toLocaleString('id-ID')}`;
 
             filtered.forEach(row => {
                 const borrow = row.borrow;
@@ -5927,9 +5924,6 @@
                     <td class="p-3 font-mono text-slate-300 text-[11px]">${timeCell}</td>
                     <td class="p-3">${activityCell}</td>
                     <td class="p-3 font-semibold text-slate-200">${holder}</td>
-                    <td class="p-3 font-mono text-slate-300">${money(start)}</td>
-                    <td class="p-3 font-mono text-slate-300">${end !== null ? money(end) : '<span class="text-amber-300">Belum kembali</span>'}</td>
-                    <td class="p-3 font-mono font-bold ${spent > 0 ? 'text-rose-400' : 'text-slate-500'}">${spent > 0 ? '-'+money(spent) : '-'}</td>
                     <td class="p-3 text-slate-400 text-[11px]">${note}
                         <div class="admin-col ${isAdminLoggedIn ? '' : 'hidden'} mt-1 pt-1 border-t border-cyan-900/40 text-cyan-300">
                             <div>${esc(getDisplayDeviceName(primary?.deviceId, primary?.deviceName || 'Perangkat lama / belum dinamai'))}</div>
