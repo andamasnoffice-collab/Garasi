@@ -6025,9 +6025,9 @@
                 return;
             }
 
-            let csv = "ID Log,Waktu,Kartu,Aksi,Driver/Pemegang,Saldo Awal,Saldo Akhir,Saldo Terpakai,Keterangan\n";
+            let csv = "ID Log,Waktu,Kartu,Aksi,Driver/Pemegang,Keterangan\\n";
             window.etollLogs.forEach(l => {
-                csv += `"${l.id}","${l.timestamp}","${l.cardName}","${l.action}","${l.holderName}","${l.balanceStart || 0}","${l.balanceEnd || ''}","${l.amountSpent || 0}","${l.notes || ''}"\n`;
+                csv += [l.id, l.timestamp, l.cardName, l.action, l.holderName, l.notes].map(v => '"' + String(v || "").replace(/"/g, '""') + '"').join(",") + "\\n";
             });
 
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
