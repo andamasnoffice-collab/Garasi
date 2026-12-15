@@ -5647,6 +5647,7 @@
             const cardSelect = document.getElementById('swap-select-new-card');
             const poolCards = window.etolls.filter(e => e.status === 'AVAILABLE' && e.active !== false && e.id !== card.id);
             cardSelect.innerHTML = '<option value="">-- Pilih Kartu Pengganti di Garasi --</option>' +
+                poolCards.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
 
             setSwapMode('off_swap');
             openModal('modal-swap-etoll');
