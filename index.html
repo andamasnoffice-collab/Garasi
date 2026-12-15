@@ -3340,22 +3340,24 @@
             },
 
             normalizeMasterCards(data) {
-                // Cloudflare Worker menetapkan /cards sebagai ARRAY. OBJECT tidak dibaca.
-                if (!Array.isArray(data)) return null;
-                const ids = new Set(), numbers = new Set(), cards = [];
-                data.forEach(card => {
-                    if (!card || typeof card !== 'object' || Array.isArray(card)) return;
-                    const id = String(card.id || '').trim();
-                    const number = this.normalizeNumber(card.number || card.etollNumber || card.cardNumber);
-                    if (!id || !number || ids.has(id) || numbers.has(number)) return;
-                    ids.add(id); numbers.add(number); cards.push({ ...card, id });
+                // RekapToll terbaru menyimpan master sebagai OBJECT: /cards/{cardId}.
+                // Key object adalah identitas stabil; array ditolak agar format lama tidak terbaca lagi.
+                if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+                const ids = new Set(), cards = [];
+                Object.entries(data).forEach(([key, value]) => {
+                    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+                    const id = String(value.id || key || '').trim();
+                    const number = this.normalizeNumber(value.number || value.etollNumber || value.cardNumber);
+                    if (!id || !number || ids.has(id)) return;
+                    ids.add(id);
+                    cards.push({ ...value, id, number });
                 });
                 return cards;
             },
 
             async sync(sourceData = undefined) {
                 if (this.syncing) {
-                    if (Array.isArray(sourceData)) this.pendingMasterData = sourceData;
+                    if (sourceData && typeof sourceData === 'object' && !Array.isArray(sourceData)) this.pendingMasterData = sourceData;
                     return;
                 }
                 this.syncing = true;
@@ -3363,7 +3365,7 @@
                     const rawData = sourceData === undefined ? await this.readSourceJson(this.sourcePath) : sourceData;
                     const data = this.normalizeMasterCards(rawData);
                     if (!data) {
-                        throw new Error('Format master kartu RekapToll tidak valid; Cloudflare menggunakan ARRAY. Data OBJECT tidak dibaca.');
+                        throw new Error('Format master kartu RekapToll tidak valid; wajib OBJECT keyed-by-card-ID. ARRAY lama ditolak.');
                     }
 
                     const previous = Array.isArray(window.etolls) ? window.etolls : [];
@@ -3371,9 +3373,8 @@
                     const byNumber = new Map(previous.map(c => [this.normalizeNumber(c.cardNo), c]));
                     const cloudState = window.cloudEtollState || {};
 
-                    // Satu elemen ARRAY = satu kartu. Field id di dalam elemen adalah identitas unik.
-                    // Jangan deduplikasi berdasarkan nomor kartu: dua record dengan ID berbeda
-                    // tetap harus dihitung sebagai dua kartu, walaupun nomor perlu diperiksa admin.
+                    // Setiap properti OBJECT /cards/{cardId} adalah satu kartu.
+                    // Identitas selalu berasal dari ID permanen, bukan posisi/urutan data.
                     const uniqueSourceCards = data.filter(card => card && typeof card === 'object' && card.id);
 
                     const masterCards = uniqueSourceCards.map((sourceCard, index) => {
@@ -3405,7 +3406,7 @@
                             id: old.id || `ET-SRC-${sourceId}`,
                             sourceCardId: sourceId,
                             source: 'REKAPTOLL',
-                            name: cleanNumber ? cleanNumber.slice(-4) : String(old.name || `Kartu E-Toll ${index + 1}`),
+                            name: String(sourceCard.label || sourceCard.name || old.name || (cleanNumber ? cleanNumber.slice(-4) : `Kartu E-Toll ${index + 1}`)),
                             nopol: String(sourceCard.nopol || merged.nopol || ''),
                             bank: String(sourceCard.bank || merged.bank || 'Lainnya'),
                             cardNo: String(sourceCard.number || merged.cardNo || ''),
