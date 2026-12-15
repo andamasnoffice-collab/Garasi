@@ -1966,7 +1966,7 @@
                 await runTransaction(this.db, async tx => {
                     const snap = await tx.get(ref);
                     const latest = snap.exists() ? (snap.data() || {}) : {};
-                    const latestState = latest.etollState && typeof latest.etollState === 'object' ? latest.etollState : {};
+                    const latestState = latest.etollState && typeof latest.etollState === 'object' && !Array.isArray(latest.etollState) ? latest.etollState : {};
                     const current = latestState[safeKey] || null;
                     const currentStatus = current?.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE';
                     // Guard status server: jangan izinkan perangkat usang menimpa status terbaru.
@@ -2024,7 +2024,7 @@
                 const ref = doc(this.db, 'garasiku_fleet', 'shared_state');
                 await runTransaction(this.db, async tx => {
                     const snap=await tx.get(ref), latest=snap.exists()?(snap.data()||{}):{};
-                    const latestState=latest.etollState&&typeof latest.etollState==='object'?latest.etollState:{};
+                    const latestState=latest.etollState&&typeof latest.etollState==='object'&&!Array.isArray(latest.etollState)?latest.etollState:{};
                     for (const x of items) {
                         const cur=latestState[x.key]||null, status=cur?.status==='BORROWED'?'BORROWED':'AVAILABLE';
                         if (x.guard.expectedStatus && status!==x.guard.expectedStatus)
@@ -2403,7 +2403,7 @@
                     let shouldRender = false;
                     let etollChanged = false;
 
-                    if (data.etollState && typeof data.etollState === 'object') {
+                    if (data.etollState && typeof data.etollState === 'object' && !Array.isArray(data.etollState)) {
                         window.cloudEtollState = data.etollState;
                         const state = data.etollState;
                         (window.etolls || []).forEach(card => {
@@ -3371,7 +3371,7 @@
                     const previous = Array.isArray(window.etolls) ? window.etolls : [];
                     const bySourceId = new Map(previous.map(c => [String(c.sourceCardId || c.id || ''), c]));
                     const byNumber = new Map(previous.map(c => [this.normalizeNumber(c.cardNo), c]));
-                    const cloudState = window.cloudEtollState || {};
+                    const cloudState = window.cloudEtollState && typeof window.cloudEtollState === 'object' && !Array.isArray(window.cloudEtollState) ? window.cloudEtollState : {};
 
                     // Setiap properti OBJECT /cards/{cardId} adalah satu kartu.
                     // Identitas selalu berasal dari ID permanen, bukan posisi/urutan data.
@@ -3722,7 +3722,7 @@
                 window.driverSettings = cloudData.driverSettings;
                 applyDriverSettingsToMasterDrivers();            }
             // Master identitas kartu tetap RekapToll; overlay operasional berasal dari Firebase GarasiKu.
-            if (cloudData.etollState && typeof cloudData.etollState === 'object') {
+            if (cloudData.etollState && typeof cloudData.etollState === 'object' && !Array.isArray(cloudData.etollState)) {
                 window.cloudEtollState = cloudData.etollState;
             }
             if (!cloudData.etollLogsMigratedAt && cloudData.etollLogs && Array.isArray(cloudData.etollLogs)) {
