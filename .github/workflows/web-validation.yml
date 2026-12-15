@@ -92,7 +92,7 @@ jobs:
           failures = []
           for key in cache_keys:
               for operation in ("getItem", "setItem"):
-                  pattern = rf"localStorage\\.{operation}\\(['\"]{re.escape(key)}['\"]"
+                  pattern = rf"localStorage\.{operation}\(['\"]{re.escape(key)}['\"]"
                   if re.search(pattern, source):
                       failures.append(f"Forbidden localStorage.{operation} for {key}")
           if "clearInternalDataCacheOnStartup" not in source:
@@ -100,7 +100,7 @@ jobs:
           if "window.etollLogs = [];" not in source:
               failures.append("E-Toll failure state must clear in-memory logs")
           if failures:
-              raise SystemExit("\\n".join(failures))
+              raise SystemExit("\n".join(failures))
           print("PASS: operational data has no localStorage read/write fallback")
           print("PASS: startup cache cleanup and failure clearing are present")
           PY
