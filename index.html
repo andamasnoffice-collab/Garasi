@@ -1218,7 +1218,7 @@
 
                 <div>
                     <label class="block font-semibold text-slate-200 mb-1">Alasan / Catatan Tukar (Opsional)</label>
-                    <input type="text" id="swap-notes" placeholder="Contoh: Saldo menipis, tukar giliran dinas" class="w-full px-3 py-2 rounded-xl border border-dark-border bg-dark-card text-slate-100 focus:ring-2 focus:ring-blue-500/40">
+                    <input type="text" id="swap-notes" placeholder="Contoh: Pergantian jadwal dinas" class="w-full px-3 py-2 rounded-xl border border-dark-border bg-dark-card text-slate-100 focus:ring-2 focus:ring-blue-500/40">
                 </div>
 
                 <div class="pt-2 flex justify-end space-x-2">
@@ -2966,11 +2966,11 @@
         ];
 
         const INITIAL_ETOLL = [
-            { id: "ET-01", name: "Mandiri e-Money Pool #01", bank: "Mandiri", balance: 250000, cardNo: "6032-9812-4411-0001", status: "AVAILABLE", holderName: null, active: true },
-            { id: "ET-02", name: "BCA Flazz Pool #02", bank: "BCA", balance: 300000, cardNo: "6011-8844-3322-0002", status: "AVAILABLE", holderName: null, active: true },
-            { id: "ET-03", name: "BRI Brizzi Pool #03", bank: "BRI", balance: 150000, cardNo: "6019-7755-2211-0003", status: "AVAILABLE", holderName: null, active: true },
-            { id: "ET-04", name: "BNI TapCash Pool #04", bank: "BNI", balance: 200000, cardNo: "6024-6633-1100-0004", status: "AVAILABLE", holderName: null, active: true },
-            { id: "ET-05", name: "Mandiri e-Money Cadangan #05", bank: "Mandiri", balance: 100000, cardNo: "6032-9812-4411-0005", status: "AVAILABLE", holderName: null, active: false }
+            { id: "ET-01", name: "Mandiri e-Money Pool #01", bank: "Mandiri", cardNo: "6032-9812-4411-0001", status: "AVAILABLE", holderName: null, active: true },
+            { id: "ET-02", name: "BCA Flazz Pool #02", bank: "BCA", cardNo: "6011-8844-3322-0002", status: "AVAILABLE", holderName: null, active: true },
+            { id: "ET-03", name: "BRI Brizzi Pool #03", bank: "BRI", cardNo: "6019-7755-2211-0003", status: "AVAILABLE", holderName: null, active: true },
+            { id: "ET-04", name: "BNI TapCash Pool #04", bank: "BNI", cardNo: "6024-6633-1100-0004", status: "AVAILABLE", holderName: null, active: true },
+            { id: "ET-05", name: "Mandiri e-Money Cadangan #05", bank: "Mandiri", cardNo: "6032-9812-4411-0005", status: "AVAILABLE", holderName: null, active: false }
         ];
 
         // ============================================================
@@ -3224,7 +3224,7 @@
         // MASTER KARTU E-TOLL: REKAPTOLL (SUMBER TUNGGAL)
         // Tambah/hapus kartu dilakukan di aplikasi RekapToll.
         // GarasiKu hanya membaca master kartu tersebut dan mempertahankan
-        // status operasional lokal (ON/OFF, holder, saldo) bila kartu masih ada.
+        // status operasional lokal (ON/OFF dan holder) bila kartu masih ada.
         // ============================================================
         window.EtollMasterBridge = {
             sourceProjectId: 'rekaptoll-production',
@@ -3398,7 +3398,7 @@
                     window.etolls = masterCards;
                     this.lastSuccess = new Date();
                     // Ambil total pengisian bulan berjalan dari database RekapToll.
-                    // Jika transaksi gagal dibaca, kartu tetap tampil dan nilai tidak disamarkan sebagai saldo.
+                    // Jika transaksi gagal dibaca, kartu tetap tampil dan total pengisian ditandai belum tersinkron.
                     try {
                         if (this.monthlyTopupMonth !== this.getLocalMonthKey()) {
                             await this.syncMonthlyTopups();
