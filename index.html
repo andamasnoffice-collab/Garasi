@@ -2184,13 +2184,27 @@
                 return collection(this.db, 'garasiku_drivers');
             },
             async loadDriverMaster() {
-                if (!this.db || !this.currentUser) return false;
+                window.drivers = [];
+                if (!this.db || !this.currentUser) {
+                    const status = document.getElementById('driver-master-status');
+                    if (status) status.textContent = 'Firebase belum siap; data driver tidak ditampilkan.';
+                    if (typeof renderAll === 'function') renderAll();
+                    return false;
+                }
                 const col = this.driverMasterCollection();
-                const snap = await getDocsFromServer(col);
+                let snap;
+                try { snap = await getDocsFromServer(col); }
+                catch (error) {
+                    window.drivers = [];
+                    const status = document.getElementById('driver-master-status');
+                    if (status) status.textContent = 'Gagal membaca driver dari Firebase: ' + (error?.message || String(error));
+                    if (typeof renderAll === 'function') renderAll();
+                    throw error;
+                }
                 window.drivers = snap.docs.map(item => ({ id: item.id, ...(item.data() || {}), source: 'GARASIKU' }))
                     .filter(d => String(d.name || '').trim())
                     .sort((a,b) => String(a.name).localeCompare(String(b.name), 'id'));
-                try { localStorage.setItem('garasiku_driver_master_cache', JSON.stringify(window.drivers)); } catch (_) {}
+                try { /* Firebase-only: cache lokal garasiku_driver_master_cache dinonaktifkan. */ } catch (_) {}
                 const el = document.getElementById('driver-master-status');
                 if (el) el.textContent = window.drivers.length + ' driver dimuat dari Firestore garasiku_drivers';
                 if (typeof renderAll === 'function') renderAll();
@@ -2204,11 +2218,13 @@
                     window.drivers = snap.docs.map(item => ({ id: item.id, ...(item.data() || {}), source: 'GARASIKU' }))
                         .filter(d => String(d.name || '').trim())
                         .sort((a,b) => String(a.name).localeCompare(String(b.name), 'id'));
-                    try { localStorage.setItem('garasiku_driver_master_cache', JSON.stringify(window.drivers)); } catch (_) {}
+                    try { /* Firebase-only: cache lokal garasiku_driver_master_cache dinonaktifkan. */ } catch (_) {}
                     const el = document.getElementById('driver-master-status');
                     if (el) el.textContent = window.drivers.length + ' driver tersinkron dari Firestore';
                     if (typeof renderAll === 'function') renderAll();
                 }, error => {
+                    window.drivers = [];
+                    if (typeof renderAll === 'function') renderAll();
                     console.warn('Listener master driver GarasiKu gagal:', error);
                     const el = document.getElementById('driver-master-status');
                     if (el) el.textContent = 'Sinkronisasi driver gagal: ' + (error?.message || String(error));
@@ -2249,7 +2265,7 @@
                 rows.forEach(row => {
                     if (row.deviceName) window.garasikuDeviceNames[String(row.deviceId)] = String(row.deviceName);
                 });
-                try { localStorage.setItem('garasiku_device_names_cache', JSON.stringify(window.garasikuDeviceNames)); } catch (_) {}
+                try { /* Firebase-only: cache lokal garasiku_device_names_cache dinonaktifkan. */ } catch (_) {}
                 return rows;
             },
             async saveDeviceRegistration(deviceId, deviceName) {
@@ -2293,8 +2309,13 @@
                 return snap.docs.map(d => ({ id: d.id, ...d.data() }));
             },
             async loadRecentEtollLogs(months = 1) {
+                window.etollLogs = [];
+                this.etollLogsBaseline = [];
                 const col = this.etollLogsCollection();
-                if (!col) return false;
+                if (!col) {
+                    if (typeof renderEtollRecapTable === 'function') renderEtollRecapTable();
+                    return false;
+                }
                 const cutoff = new Date();
                 cutoff.setMonth(cutoff.getMonth() - Math.max(1, Number(months) || 1));
                 try {
@@ -2302,11 +2323,15 @@
                     const snap = await getDocsFromServer(recentQ);
                     window.etollLogs = snap.docs.map(d => ({ id: d.id, ...d.data() }))
                         .sort((a,b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
-                    try { localStorage.setItem('garasiku_etoll_logs', JSON.stringify(window.etollLogs)); } catch(e) {}
+                    try { /* Firebase-only: cache lokal garasiku_etoll_logs dinonaktifkan. */ } catch(e) {}
                     this.etollLogsBaseline = JSON.parse(JSON.stringify(window.etollLogs));
                     if (typeof renderEtollRecapTable === 'function') renderEtollRecapTable();
                     return true;
                 } catch (e) {
+                    // Jangan pertahankan histori lama di memori jika pembacaan server gagal.
+                    window.etollLogs = [];
+                    this.etollLogsBaseline = [];
+                    if (typeof renderEtollRecapTable === 'function') renderEtollRecapTable();
                     console.warn('Gagal membaca log E-Toll terbaru:', e);
                     return false;
                 }
@@ -2411,7 +2436,7 @@
                             if (item.color != null) card.color = String(item.color);
                         });
                         if (etollChanged) {
-                            try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls || [])); } catch (_) {}
+                            try { /* Firebase-only: cache lokal garasiku_etolls dinonaktifkan. */ } catch (_) {}
                             shouldRender = true;
                         }
                     }
@@ -2421,7 +2446,7 @@
                         const changed = JSON.stringify(window.vehicleSettings || {}) !== JSON.stringify(nextSettings);
                         if (changed) {
                             window.vehicleSettings = nextSettings;
-                            try { localStorage.setItem('garasiku_vehicle_settings', JSON.stringify(nextSettings)); } catch (_) {}
+                            try { /* Firebase-only: cache lokal garasiku_vehicle_settings dinonaktifkan. */ } catch (_) {}
                             if (typeof applyVehicleSettingsToMaster === 'function') applyVehicleSettingsToMaster();
                             shouldRender = true;
                         }
@@ -2695,7 +2720,7 @@
                 const current = Array.isArray(window.etollLogs) ? window.etollLogs : [];
                 window.etollLogs = current.filter(item => !cleanIds.includes(String(item?.id || item?.logId || '')));
                 this.etollLogsBaseline = JSON.parse(JSON.stringify(window.etollLogs));
-                try { localStorage.setItem('garasiku_etoll_logs', JSON.stringify(window.etollLogs)); } catch (e) {}
+                try { /* Firebase-only: cache lokal garasiku_etoll_logs dinonaktifkan. */ } catch (e) {}
                 return true;
             },
 
@@ -3228,7 +3253,7 @@
                 'garasiku_vehicles', 'garasiku_driver_settings', 'garasiku_vehicle_settings',
                 'garasiku_etolls', 'garasiku_etoll_logs', 'garasiku_driver_master_cache',
                 'garasiku_device_names_cache', 'garasiku_etoll_monthly_topups',
-                'garasiku_admin_pin', 'garasiku_telegram'
+                'garasiku_admin_pin', 'garasiku_telegram', 'garasiku_device_name'
             ];
             try { keys.forEach(key => localStorage.removeItem(key)); } catch (error) {
                 console.warn('Cache data internal tidak dapat dibersihkan:', error);
@@ -3333,7 +3358,7 @@
                     const number = this.normalizeNumber(card.cardNo || card.number);
                     card.monthlyTopupTotal = number ? (totals[number] || 0) : 0;
                 });
-                try { localStorage.setItem('garasiku_etoll_monthly_topups', JSON.stringify({ month: monthKey, totals })); } catch (_) {}
+                try { /* Firebase-only: cache lokal garasiku_etoll_monthly_topups dinonaktifkan. */ } catch (_) {}
                 return true;
             },
 
@@ -3441,7 +3466,7 @@
                         // Nilai null membuat UI menandai total sebagai belum tersinkron.
                         (window.etolls || []).forEach(card => { card.monthlyTopupTotal = null; });
                     }
-                    try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls)); } catch (e) {}
+                    try { /* Firebase-only: cache lokal garasiku_etolls dinonaktifkan. */ } catch (e) {}
                     // Perubahan operasional kartu disimpan ke Firebase melalui saveToStorage().
                     // Sinkronisasi master RekapToll tidak melakukan push periodik agar tidak membuat loop snapshot.
                     if (typeof renderAll === 'function') renderAll();
@@ -3535,10 +3560,7 @@
         };
         // Cache nama perangkat lintas perangkat. Dibaca dari Firestore saat startup/menu dibuka.
         window.garasikuDeviceNames = window.garasikuDeviceNames || {};
-        try {
-            const cachedDeviceNames = JSON.parse(localStorage.getItem('garasiku_device_names_cache') || '{}');
-            Object.assign(window.garasikuDeviceNames, cachedDeviceNames && typeof cachedDeviceNames === 'object' ? cachedDeviceNames : {});
-        } catch (_) {}
+        // Nama perangkat hanya diisi dari Firestore device_registry; tidak membaca cache lokal.
         function escapeDeviceText(value) {
             return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         }
@@ -3561,7 +3583,8 @@
             return id;
         }
         function getGarasikuDeviceName() {
-            try { return localStorage.getItem('garasiku_device_name') || 'Perangkat Belum Dinamai'; } catch (_) { return 'Perangkat'; }
+            const id = getGarasikuDeviceId();
+            return String(window.garasikuDeviceNames?.[id] || 'Perangkat Belum Dinamai');
         }
         function getGarasikuDeviceMeta() {
             return { deviceId: getGarasikuDeviceId(), deviceName: getGarasikuDeviceName() };
@@ -3669,8 +3692,8 @@
                 const targetId = document.getElementById('device-target-id')?.value || getGarasikuDeviceId();
                 window.garasikuDeviceNames = window.garasikuDeviceNames || {};
                 window.garasikuDeviceNames[targetId] = name;
-                try { localStorage.setItem('garasiku_device_names_cache', JSON.stringify(window.garasikuDeviceNames)); } catch (_) {}
-                if (targetId === getGarasikuDeviceId()) localStorage.setItem('garasiku_device_name', name);
+                try { /* Firebase-only: cache lokal garasiku_device_names_cache dinonaktifkan. */ } catch (_) {}
+                if (targetId === getGarasikuDeviceId()) window.garasikuDeviceNames[targetId] = name;
                 // Perbarui nama pada logbook yang sudah termuat untuk ID yang dipilih.
                 (window.logs || []).forEach(log => {
                     if (String(log.deviceId || '') === targetId) log.deviceName = name;
@@ -3715,11 +3738,11 @@
         async function saveToStorage(options = {}) {
             // localStorage hanyalah cache. Tidak pernah menjadi bukti bahwa data sudah tersimpan.
             try {
-                localStorage.setItem('garasiku_vehicles', JSON.stringify(window.vehicles));
-                localStorage.setItem('garasiku_driver_settings', JSON.stringify(collectDriverSettings()));
-                localStorage.setItem('garasiku_vehicle_settings', JSON.stringify(collectVehicleSettings()));
-                localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls));
-                localStorage.setItem('garasiku_etoll_logs', JSON.stringify(window.etollLogs));
+                /* Firebase-only: cache lokal garasiku_vehicles dinonaktifkan. */
+                /* Firebase-only: cache lokal garasiku_driver_settings dinonaktifkan. */
+                /* Firebase-only: cache lokal garasiku_vehicle_settings dinonaktifkan. */
+                /* Firebase-only: cache lokal garasiku_etolls dinonaktifkan. */
+                /* Firebase-only: cache lokal garasiku_etoll_logs dinonaktifkan. */
                 localStorage.setItem('garasiku_admin_pin', window.adminPin);
                 localStorage.setItem('garasiku_telegram', JSON.stringify(window.telegramConfig));
             } catch (error) {
@@ -3915,7 +3938,15 @@
         });
 
         window.addEventListener('offline', () => {
-            showToast("Koneksi Terputus", "Perangkat offline. Data tersimpan aman di lokal.", "warning");
+            window.vehicles = [];
+            window.drivers = [];
+            window.logs = [];
+            window.etolls = [];
+            window.etollLogs = [];
+            window.driverSettings = {};
+            window.vehicleSettings = {};
+            if (typeof renderAll === 'function') renderAll();
+            showToast("Koneksi Terputus", "Perangkat offline. Data Firebase tidak ditampilkan dari cache lokal.", "warning");
             updateGlobalConnectionIndicator();
         });
 
@@ -4718,7 +4749,7 @@
             vehicle.status = 'ON_TRIP';
             vehicle.odometer = kmStart;
             window.logs = [newLog, ...window.logs.filter(l => l.id !== newLog.id)];
-            try { localStorage.setItem('garasiku_vehicles', JSON.stringify(window.vehicles)); } catch (e) {}
+            try { /* Firebase-only: cache lokal garasiku_vehicles dinonaktifkan. */ } catch (e) {}
             syncIndex1OdometerAfterLogbook().catch(e => console.warn('Sinkron odometer pasca-logbook gagal:', e));
 
             closeModal('modal-checkout');
@@ -4864,7 +4895,7 @@
                 if (updatedTrip.condition === 'Perlu Servis / Cek Mesin') vehicle.operational = false;
                 if (kmEnd !== null) vehicle.odometer = kmEnd;
             }
-            try { localStorage.setItem('garasiku_vehicles', JSON.stringify(window.vehicles)); } catch (e) {}
+            try { /* Firebase-only: cache lokal garasiku_vehicles dinonaktifkan. */ } catch (e) {}
             syncIndex1OdometerAfterLogbook().catch(e => console.warn('Sinkron odometer pasca-logbook gagal:', e));
 
             closeModal('modal-checkin');
@@ -5099,7 +5130,7 @@
                     if (log.kmStart !== null) vehicle.odometer = log.kmStart;
                 }
             }
-            try { localStorage.setItem('garasiku_vehicles', JSON.stringify(window.vehicles)); } catch (e) {}
+            try { /* Firebase-only: cache lokal garasiku_vehicles dinonaktifkan. */ } catch (e) {}
             syncIndex1OdometerAfterLogbook().catch(e => console.warn('Sinkron odometer pasca-logbook gagal:', e));
             closeModal('modal-edit-logbook');
             renderAll();
@@ -5156,7 +5187,7 @@
                     }
                 }
             }
-            try { localStorage.setItem('garasiku_vehicles', JSON.stringify(window.vehicles)); } catch (e) {}
+            try { /* Firebase-only: cache lokal garasiku_vehicles dinonaktifkan. */ } catch (e) {}
             syncIndex1OdometerAfterLogbook().catch(e => console.warn('Sinkron odometer pasca-logbook gagal:', e));
             renderAll();
             showToast('Logbook Dihapus', 'Catatan logbook langsung dihapus dari Firebase Firestore.', 'success');
@@ -5275,7 +5306,7 @@
                 if (cloudSaved === false) {
                     window.vehicleSettings[key] = previous;
                     applyVehicleSettingsToMaster();
-                    try { localStorage.setItem('garasiku_vehicle_settings', JSON.stringify(window.vehicleSettings || {})); } catch (_) {}
+                    try { /* Firebase-only: cache lokal garasiku_vehicle_settings dinonaktifkan. */ } catch (_) {}
                     renderAll();
                     showToast('Gagal Menyimpan', 'Status kendaraan dikembalikan karena belum tersimpan ke Firebase.', 'error');
                     return;
@@ -5297,7 +5328,7 @@
                 if (cloudSaved === false) {
                     window.vehicleSettings[key] = previous;
                     applyVehicleSettingsToMaster();
-                    try { localStorage.setItem('garasiku_vehicle_settings', JSON.stringify(window.vehicleSettings || {})); } catch (_) {}
+                    try { /* Firebase-only: cache lokal garasiku_vehicle_settings dinonaktifkan. */ } catch (_) {}
                     renderAll();
                     showToast('Gagal Menyimpan', 'Kondisi kendaraan dikembalikan karena belum tersimpan ke Firebase.', 'error');
                     return;
@@ -5319,7 +5350,7 @@
                 if (cloudSaved === false) {
                     window.vehicleSettings[key] = previous;
                     applyVehicleSettingsToMaster();
-                    try { localStorage.setItem('garasiku_vehicle_settings', JSON.stringify(window.vehicleSettings || {})); } catch (_) {}
+                    try { /* Firebase-only: cache lokal garasiku_vehicle_settings dinonaktifkan. */ } catch (_) {}
                     renderAll();
                     showToast('Gagal Menyimpan', 'Kategori kendaraan dikembalikan karena belum tersimpan ke Firebase.', 'error');
                     return;
@@ -5531,7 +5562,7 @@
                     await saveToStorage();
                 } catch (error) {
                     card.active = previousActive;
-                    try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls || [])); } catch (e) {}
+                    try { /* Firebase-only: cache lokal garasiku_etolls dinonaktifkan. */ } catch (e) {}
                     renderAll();
                     openStatDetail('etoll');
                     showToast('Gagal Menyimpan Status', error?.message || 'Firebase belum mengonfirmasi perubahan.', 'error');
@@ -5598,8 +5629,8 @@
                 if (!logs.some(item => String(item?.id || item?.logId || '') === logId)) window.etollLogs = [logEntry, ...logs];
                 bridge.etollLogsBaseline = JSON.parse(JSON.stringify(window.etollLogs));
             }
-            try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls || [])); } catch (_) {}
-            try { localStorage.setItem('garasiku_etoll_logs', JSON.stringify(window.etollLogs || [])); } catch (_) {}
+            try { /* Firebase-only: cache lokal garasiku_etolls dinonaktifkan. */ } catch (_) {}
+            try { /* Firebase-only: cache lokal garasiku_etoll_logs dinonaktifkan. */ } catch (_) {}
             return true;
         }
 
@@ -5799,7 +5830,7 @@
                     title='Kartu Ditukar';message=card.name+' diganti '+next.name+' untuk '+holder;notice={title:'Tukar Kartu Pool',notes,lines:'Kartu lama: '+card.name+'; kartu baru: '+next.name+'; driver: '+holder};
                 } else throw new Error('Mode pertukaran tidak dikenal.');
                 const bridge=window.FirebaseBridge; if(!bridge||typeof bridge.saveEtollCardStates!=='function')throw new Error('Penyimpanan transaksi E-Toll belum siap.');
-                await bridge.saveEtollCardStates(updates,recap); localStorage.setItem('garasiku_etolls',JSON.stringify(window.etolls));
+                await bridge.saveEtollCardStates(updates,recap); /* Firebase-only: cache lokal garasiku_etolls dinonaktifkan. */
                 closeModal('modal-swap-etoll');openStatDetail('etoll');renderAll();showToast(title,message,'success');
                 if(notice&&window.telegramConfig.notifyEtoll!==false&&window.telegramConfig.botToken&&window.telegramConfig.chatId)sendTelegramEtollSwapNotification(notice.title,notice.lines,notice.notes);
             } catch(error) {snapshots.forEach((v,id)=>{const c=window.etolls.find(x=>x.id===id);if(c)Object.assign(c,v);});if(recap)window.etollLogs=(window.etollLogs||[]).filter(x=>x.id!==recap.id);renderAll();showToast('Transaksi E-Toll Gagal',error?.message||'Firebase belum mengonfirmasi transaksi.','error');}
@@ -6091,8 +6122,8 @@
                 }
             });
 
-            try { localStorage.setItem('garasiku_etolls', JSON.stringify(window.etolls)); } catch (e) {}
-            try { localStorage.setItem('garasiku_etoll_logs', JSON.stringify(window.etollLogs)); } catch (e) {}
+            try { /* Firebase-only: cache lokal garasiku_etolls dinonaktifkan. */ } catch (e) {}
+            try { /* Firebase-only: cache lokal garasiku_etoll_logs dinonaktifkan. */ } catch (e) {}
             renderAll();
             showToast("Mutasi Dihapus", "Mutasi sudah dihapus dari Firebase dan cache lokal.", "success");
         }
