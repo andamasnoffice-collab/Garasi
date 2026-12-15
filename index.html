@@ -2452,7 +2452,8 @@
                         const data = snapshot.data() || {};
                         if (window.syncFromCloud) window.syncFromCloud(data);
                     } else {
-                        await this.pushStateToCloud();
+                        // Jangan unggah default perangkat sebagai data awal saat dokumen cloud belum ada.
+                        window.syncFromCloud?.({});
                     }
                     // Baca registrasi nama perangkat satu kali saat startup agar nama dari
                     // perangkat lain segera muncul pada logbook tanpa polling berulang.
@@ -3136,7 +3137,9 @@
                     this.lastSuccess = new Date();
                     if (typeof renderAll === 'function') renderAll();
                 } catch (e) {
-                    console.warn('Sinkron Master Index 1 gagal:', e.message);
+                    window.vehicles = [];
+                    console.warn('Sinkron Master Index 1 gagal; data kendaraan dikosongkan:', e.message);
+                    if (typeof renderAll === 'function') renderAll();
                 } finally {
                     this.syncing = false;
                 }
@@ -3217,13 +3220,27 @@
             }
         }
 
-        window.vehicles = loadLocalJson('garasiku_vehicles', INITIAL_VEHICLES);
-        window.driverSettings = loadLocalJson('garasiku_driver_settings', {});
-        window.vehicleSettings = loadLocalJson('garasiku_vehicle_settings', {});
-        window.drivers = loadLocalJson('garasiku_driver_master_cache', []);
-        applyVehicleSettingsToMaster();
-        applyDriverSettingsToMasterDrivers();
-        window.etolls = loadLocalJson('garasiku_etolls', INITIAL_ETOLL);
+        // CACHE-LESS STARTUP: seluruh data operasional harus dimuat dari Firebase.
+        // Cache lama dibersihkan otomatis setiap halaman dibuka/refresh dan tidak pernah
+        // digunakan sebagai fallback saat Firebase gagal atau perangkat sedang offline.
+        (function clearInternalDataCacheOnStartup() {
+            const keys = [
+                'garasiku_vehicles', 'garasiku_driver_settings', 'garasiku_vehicle_settings',
+                'garasiku_etolls', 'garasiku_etoll_logs', 'garasiku_driver_master_cache',
+                'garasiku_device_names_cache', 'garasiku_etoll_monthly_topups',
+                'garasiku_admin_pin', 'garasiku_telegram'
+            ];
+            try { keys.forEach(key => localStorage.removeItem(key)); } catch (error) {
+                console.warn('Cache data internal tidak dapat dibersihkan:', error);
+            }
+        })();
+        window.vehicles = [];
+        window.driverSettings = {};
+        window.vehicleSettings = {};
+        window.drivers = [];
+        window.etolls = [];
+        window.cloudEtollState = {};
+        window.cloudAppSettings = {};
 
         // ============================================================
         // MASTER KARTU E-TOLL: REKAPTOLL (SUMBER TUNGGAL)
@@ -3427,8 +3444,9 @@
                         renderStatModalContent(document.getElementById('stat-modal-search')?.value?.toLowerCase().trim() || '');
                     }
                 } catch (error) {
-                    console.warn('Sinkron master kartu E-Toll RekapToll gagal:', error.message);
-                    // Jika sumber sedang offline, gunakan cache terakhir agar operasional tidak hilang.
+                    window.etolls = [];
+                    console.warn('Sinkron master kartu E-Toll RekapToll gagal; data kartu dikosongkan:', error.message);
+                    if (typeof renderAll === 'function') renderAll();
                 } finally {
                     this.syncing = false;
                     if (this.pendingMasterData && typeof this.pendingMasterData === 'object' && !Array.isArray(this.pendingMasterData)) {
@@ -3627,17 +3645,16 @@
         }
 
 
-        window.etollLogs = loadLocalJson('garasiku_etoll_logs', []);
+        window.etollLogs = [];
         window.logs = []; // Logbook bersumber dari Firestore gate_logs; tidak dipersist sebagai antrean lokal.
-        window.adminPin = localStorage.getItem('garasiku_admin_pin') || "1234";
-
-        window.telegramConfig = loadLocalJson('garasiku_telegram', {
+        window.adminPin = "1234"; // Nilai cloud menggantikan default setelah shared_state berhasil dibaca.
+        window.telegramConfig = {
             botToken: '',
             chatId: '',
             notifyCheckout: true,
             notifyCheckin: true,
             notifyEtoll: true
-        });
+        };
 
         var isAdminLoggedIn = false;
         let pendingAdminCallback = null;
