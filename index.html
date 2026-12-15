@@ -3259,6 +3259,9 @@
             timer: null,
             syncing: false,
             lastSuccess: null,
+            loadStatus: 'loading',
+            loadError: '',
+            fallbackReadAttempted: false,
             monthlyTopupsByNumber: {},
             monthlyTopupMonth: '',
             masterUnsubscriber: null,
@@ -3419,6 +3422,8 @@
 
                     window.etolls = masterCards;
                     this.lastSuccess = new Date();
+                    this.loadStatus = 'ready';
+                    this.loadError = '';
                     // Ambil total pengisian bulan berjalan dari database RekapToll.
                     // Jika transaksi gagal dibaca, kartu tetap tampil dan total pengisian ditandai belum tersinkron.
                     try {
@@ -3445,7 +3450,9 @@
                     }
                 } catch (error) {
                     window.etolls = [];
-                    console.warn('Sinkron master kartu E-Toll RekapToll gagal; data kartu dikosongkan:', error.message);
+                    this.loadStatus = 'error';
+                    this.loadError = String(error?.message || error || 'Gagal membaca RekapToll');
+                    console.error('Sinkron master kartu E-Toll RekapToll gagal; data kartu dikosongkan:', error);
                     if (typeof renderAll === 'function') renderAll();
                 } finally {
                     this.syncing = false;
@@ -3458,33 +3465,71 @@
             },
 
             async start() {
-                // Dengarkan perubahan master kartu langsung dari RTDB RekapToll.
-                // Satu koneksi realtime menggantikan polling berkala dan menjaga jumlah kartu
-                // tetap sama pada semua perangkat tanpa menambah operasi tulis.
+                // Satu listener realtime untuk semua ukuran layar. Jika listener ditolak/gagal
+                // secara async (mis. jaringan mobile), lakukan tepat satu pembacaan REST sebagai
+                // fallback; jangan bergantung pada cache dan jangan membuat polling.
                 clearInterval(this.timer);
                 this.timer = null;
                 if (this.masterUnsubscriber) return;
+                this.loadStatus = 'loading';
+                this.loadError = '';
+                this.fallbackReadAttempted = false;
+                if (typeof renderAll === 'function') renderAll();
+
+                const readFallbackOnce = async (reason) => {
+                    if (this.fallbackReadAttempted) return;
+                    this.fallbackReadAttempted = true;
+                    try {
+                        console.warn('Listener RekapToll bermasalah; mencoba satu kali baca langsung:', reason?.message || reason);
+                        await this.sync();
+                    } catch (fallbackError) {
+                        this.loadStatus = 'error';
+                        this.loadError = String(fallbackError?.message || fallbackError || 'Gagal membaca RekapToll');
+                        window.etolls = [];
+                        if (typeof renderAll === 'function') renderAll();
+                    }
+                };
+
                 try {
                     await this.getReadToken();
                     const sdk = window.__garasikuFirebaseSDK;
+                    if (!sdk) throw new Error('Firebase SDK RekapToll belum siap pada perangkat ini.');
                     const db = sdk.getDatabase(this.authApp);
                     this.masterUnsubscriber = sdk.onRtdbValue(sdk.rtdbRef(db, this.sourcePath), (snapshot) => {
                         const data = snapshot.val();
-                        if (!data || typeof data !== 'object' || Array.isArray(data)) {
-                            console.error("Format master E-Toll harus OBJECT keyed-by-ID. Buka RekapToll dengan akun Admin untuk migrasi format master.");
+                        if (data == null) {
+                            // Root kosong berarti tidak ada kartu, bukan data cache.
+                            this.sync({});
+                            return;
+                        }
+                        if (typeof data !== 'object' || Array.isArray(data)) {
+                            this.loadStatus = 'error';
+                            this.loadError = 'Format master RekapToll bukan OBJECT keyed-by-ID.';
+                            window.etolls = [];
+                            console.error(this.loadError);
+                            if (typeof renderAll === 'function') renderAll();
                             return;
                         }
                         this.sync(data);
                     }, (error) => {
-                        console.warn("Listener master kartu E-Toll RekapToll gagal:", error?.message || error);
+                        this.loadStatus = 'error';
+                        this.loadError = String(error?.message || error || 'Listener RekapToll gagal');
+                        window.etolls = [];
+                        if (typeof renderAll === 'function') renderAll();
+                        readFallbackOnce(error);
                     });
                 } catch (error) {
-                    console.warn("Realtime master E-Toll gagal dimulai:", error?.message || error);
-                    // Fallback satu kali baca; tidak memakai polling atau menimpa data dengan cache kosong.
-                    await this.sync().catch(syncError => console.warn("Baca master E-Toll gagal:", syncError?.message || syncError));
+                    this.loadStatus = 'error';
+                    this.loadError = String(error?.message || error || 'Koneksi RekapToll gagal');
+                    window.etolls = [];
+                    if (typeof renderAll === 'function') renderAll();
+                    await readFallbackOnce(error);
                 }
             },
-            refreshNow() {
+            async refreshNow() {
+                this.loadStatus = 'loading';
+                this.loadError = '';
+                if (typeof renderAll === 'function') renderAll();
                 return this.sync();
             }
         };
@@ -4227,8 +4272,16 @@
             document.getElementById('stat-active-drivers').innerText = readyOperationalDrivers.length;
             document.getElementById('stat-drivers-sub').innerText = 'Driver operasional aktif & tidak bertugas';
 
-            document.getElementById('stat-etoll-ratio').innerText = `${readyEtoll} / ${totalEtoll}`;
-            document.getElementById('stat-etoll-sub').innerText = 'Kartu aktif di pool';
+            const etollStatus = window.EtollMasterBridge?.loadStatus || 'loading';
+            document.getElementById('stat-etoll-ratio').innerText = etollStatus === 'loading'
+                ? '…'
+                : (etollStatus === 'error' ? '— / —' : `${readyEtoll} / ${totalEtoll}`);
+            const etollSub = document.getElementById('stat-etoll-sub');
+            if (etollSub) etollSub.innerText = etollStatus === 'loading'
+                ? 'Memuat dari RekapToll…'
+                : (etollStatus === 'error'
+                    ? 'Gagal memuat RekapToll · buka Kelola'
+                    : 'Kartu aktif di pool');
 
             const activeBadge = document.getElementById('active-trips-badge');
             if (activeBadge) activeBadge.innerText = `${onTrip} Unit`;
