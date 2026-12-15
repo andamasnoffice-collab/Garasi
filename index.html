@@ -5880,7 +5880,6 @@
                 return matchSearch && matchCard && matchAction;
             });
 
-            const totalSpent = window.etollLogs.reduce((sum, l) => sum + (Number(l.amountSpent) || 0), 0);
             const totalPool = window.etolls.reduce((sum, e) => sum + (Number(e.balance) || 0), 0);
             document.getElementById('etoll-recap-total-spent').innerText = `Rp ${totalSpent.toLocaleString('id-ID')}`;
             document.getElementById('etoll-recap-total-tx').innerText = `${window.etollLogs.length} Aktivitas`;
@@ -5901,9 +5900,6 @@
                 const activity = row.activity;
                 const primary = borrow || ret || activity;
                 const isLifecycle = !!(borrow || ret);
-                const spent = ret ? (Number(ret.amountSpent) || 0) : (Number(primary?.amountSpent) || 0);
-                const start = borrow ? (Number(borrow.balanceStart) || 0) : (Number(primary?.balanceStart) || 0);
-                const end = ret ? (Number(ret.balanceEnd) || 0) : (primary?.balanceEnd != null ? (Number(primary.balanceEnd) || 0) : null);
                 const cardName = ret && !borrow ? ret.cardName : (borrow?.cardName || primary?.cardName || '-');
                 const cardRecord = (window.etolls || []).find(c =>
                     (primary?.etollId && String(c.id) === String(primary.etollId)) ||
@@ -6474,7 +6470,6 @@
                          `━━━━━━━━━━━━━━━━━━━━\n` +
                          `🏷 <b>Kartu:</b> <code>${escapeTg(card.name)}</code> (${escapeTg(card.bank || 'E-Toll')})\n` +
                          `👤 <b>Penerima / Driver:</b> ${escapeTg(holder)}\n` +
-                         `💰 <b>Saldo Awal:</b> Rp ${(Number(card.balance) || 0).toLocaleString('id-ID')}\n` +
                          `🔢 <b>No. Kartu:</b> <code>${escapeTg(card.cardNo || '-')}</code>\n` +
                          `⏱ <b>Waktu:</b> ${formatDateTime(new Date().toISOString())}`;
             sendTelegramMessage(text);
