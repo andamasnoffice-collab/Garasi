@@ -2390,17 +2390,17 @@
                             if (!item) return;
                             const status = item.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE';
                             const holderName = status === 'BORROWED' ? (item.holderName || null) : null;
-                            const balance = Number.isFinite(Number(item.balance)) ? Number(item.balance) : 0;
+                            
                             const active = item.active !== false;
                             if (card.status !== status || (card.holderName || null) !== holderName ||
-                                Number(card.balance || 0) !== balance || (card.active !== false) !== active ||
+                                (card.active !== false) !== active ||
                                 (item.nopol != null && String(card.nopol || '') !== String(item.nopol)) ||
                                 (item.color != null && String(card.color || '') !== String(item.color))) {
                                 etollChanged = true;
                             }
                             card.status = status;
                             card.holderName = holderName;
-                            card.balance = balance;
+                            
                             card.active = active;
                             if (item.nopol != null) card.nopol = String(item.nopol);
                             if (item.color != null) card.color = String(item.color);
@@ -3387,7 +3387,7 @@
                             nopol: String(sourceCard.nopol || merged.nopol || ''),
                             bank: String(sourceCard.bank || merged.bank || 'Lainnya'),
                             cardNo: String(sourceCard.number || merged.cardNo || ''),
-                            balance: Number.isFinite(Number(merged.balance)) ? Number(merged.balance) : 0,
+                            
                             status: oldStatus,
                             holderName: oldStatus === 'BORROWED' ? (merged.holderName || null) : null,
                             active,
@@ -4197,7 +4197,7 @@
             const onEtolls = window.etolls.filter(e => e && e.active !== false);
             const totalEtoll = onEtolls.length;
             const readyEtoll = onEtolls.filter(e => e.status === 'AVAILABLE').length;
-            const totalBalance = onEtolls.reduce((sum, e) => sum + (Number(e.balance) || 0), 0);
+            
 
             document.getElementById('stat-total-vehicles').innerText = `${activeVehicles.length} / ${totalVehicles}`;
             document.getElementById('stat-in-garage').innerText = inGarage;
@@ -4206,7 +4206,7 @@
             document.getElementById('stat-drivers-sub').innerText = 'Driver operasional aktif & tidak bertugas';
 
             document.getElementById('stat-etoll-ratio').innerText = `${readyEtoll} / ${totalEtoll}`;
-            document.getElementById('stat-etoll-sub').innerText = `Total: Rp ${totalBalance.toLocaleString('id-ID')}`;
+            document.getElementById('stat-etoll-sub').innerText = 'Kartu aktif di pool';
 
             const activeBadge = document.getElementById('active-trips-badge');
             if (activeBadge) activeBadge.innerText = `${onTrip} Unit`;
@@ -5536,7 +5536,7 @@
                 active: card.active !== false,
                 status: card.status === 'BORROWED' ? 'BORROWED' : 'AVAILABLE',
                 holderName: card.status === 'BORROWED' ? (card.holderName || null) : null,
-                balance: Number.isFinite(Number(card.balance)) ? Number(card.balance) : 0,
+                
                 nopol: String(card.nopol || ''),
                 color: String(card.color || ''),
                 updatedAt: new Date().toISOString()
@@ -5576,7 +5576,7 @@
             if (!card) return;
 
             document.getElementById('borrow-etoll-id').value = card.id;
-            document.getElementById('borrow-etoll-card-info').innerText = `${escapeDeviceText(card.name)} - Saldo: Rp ${(Number(card.balance) || 0).toLocaleString('id-ID')}`;
+            document.getElementById('borrow-etoll-card-info').innerText = `${escapeDeviceText(card.name)} - Siap diserahkan`;
             document.getElementById('borrow-driver-custom').value = '';
 
             const selectEl = document.getElementById('borrow-driver-select');
@@ -5606,7 +5606,7 @@
                 if(card.active===false||card.status==='BORROWED')throw new Error('Kartu harus aktif dan tersedia di pool.');
                 card.status='BORROWED';card.holderName=holder;
                 recap={id:`ETL-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,etollId:card.id,cardName:card.name,
-                    action:'BORROW',holderName:holder,balanceStart:Number(card.balance)||0,balanceEnd:null,amountSpent:0,
+                    action:'BORROW',holderName:holder,
                     notes:'Diserahkan ke driver',timestamp:new Date().toISOString(),...getGarasikuDeviceMeta()};
                 window.etollLogs=[recap,...(window.etollLogs||[])];
                 await persistEtollCardState(card,{expectedStatus:'AVAILABLE'},recap);
@@ -6088,11 +6088,11 @@
                 if (last && String(last.action).toUpperCase() === 'BORROW' && (!lastReturn || new Date(last.timestamp) > new Date(lastReturn.timestamp))) {
                     card.status = 'BORROWED';
                     card.holderName = last.holderName || null;
-                    if (last.balanceStart != null) card.balance = Number(last.balanceStart) || 0;
+                    
                 } else if (last && String(last.action).toUpperCase() === 'RETURN') {
                     card.status = 'AVAILABLE';
                     card.holderName = null;
-                    if (last.balanceEnd != null) card.balance = Number(last.balanceEnd) || 0;
+                    
                 } else if (!last) {
                     card.status = card.status === 'BORROWED' && selected.some(l => String(l.action).toUpperCase() === 'BORROW') ? 'AVAILABLE' : card.status;
                     if (card.status === 'AVAILABLE') card.holderName = null;
@@ -6348,7 +6348,7 @@
                                   '<span class="etoll-status-available px-2 py-0.5 rounded-md text-[10px] font-bold">Di Garasi • SIAP</span>')}
                             </div>
                             <div class="flex items-center space-x-3 text-[11px] text-slate-400">
-                                <span>Total Isi Bulan Ini: <strong class="text-emerald-300 font-mono font-bold">${card.monthlyTopupTotal == null ? 'Belum tersinkron' : 'Rp ' + Number(card.monthlyTopupTotal || 0).toLocaleString('id-ID')}</strong></span>
+                                <span>Total pengisian bulanan: <strong class="text-emerald-300 font-mono font-bold">${card.monthlyTopupTotal == null ? 'Belum tersinkron' : 'Rp ' + Number(card.monthlyTopupTotal || 0).toLocaleString('id-ID')}</strong></span>
                                 <span>No: <code class="font-mono text-slate-300">${escapeDeviceText(card.cardNo || '-')}</code></span>
                             </div>
                         </div>
