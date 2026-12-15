@@ -1684,6 +1684,11 @@
   "appId": "1:854283207354:web:f836e125e125e8aaaeb883"
 }</textarea>
                 </div>
+                <div class="p-3 rounded-xl border border-cyan-800/50 bg-cyan-950/20 space-y-2">
+                    <div class="font-bold text-cyan-300"><i class="fa-solid fa-arrows-rotate mr-1"></i> Penyegaran Data Perangkat</div>
+                    <p class="text-[11px] text-slate-300">Hapus cache data internal pada perangkat ini, lalu muat ulang data langsung dari server Firebase. Data cloud tidak dihapus.</p>
+                    <button type="button" onclick="clearInternalCacheAndReload()" class="w-full px-3 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold"><i class="fa-solid fa-broom mr-2"></i>Clear Cache Internal & Muat Ulang</button>
+                </div>
                 <div class="pt-2 flex items-center justify-between">
                     <button type="button" onclick="disconnectFirebase()" class="px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/60 border border-rose-800/50 text-rose-300 font-semibold">
                         Gunakan Mode Lokal
@@ -6483,6 +6488,42 @@
                          `⏱ <b>Waktu:</b> ${formatDateTime(new Date().toISOString())}` +
                          (notes ? `\n📝 <b>Catatan:</b> ${escapeTg(notes)}` : '');
             sendTelegramMessage(text);
+        }
+
+        // Bersihkan cache data lokal pada perangkat ini, tanpa menghapus konfigurasi,
+        // identitas perangkat, kredensial aplikasi, atau data apa pun di Firebase.
+        async function clearInternalCacheAndReload() {
+            const bridge = window.FirebaseBridge;
+            if (!navigator.onLine) {
+                showToast('Perangkat Offline', 'Hubungkan perangkat ke internet sebelum membersihkan cache dan memuat data Firebase.', 'warning');
+                return;
+            }
+            if (!bridge || !bridge.db || !bridge.currentUser) {
+                showToast('Firebase Belum Siap', 'Hubungkan ke Firebase terlebih dahulu. Cache tidak dihapus.', 'warning');
+                return;
+            }
+            if (!confirm('Cache data internal pada perangkat ini akan dibersihkan. Setelah itu aplikasi dimuat ulang dan membaca data dari Firebase. Data Firebase tidak akan dihapus. Lanjutkan?')) return;
+            try {
+                // Pastikan server Firebase benar-benar dapat diakses sebelum cache lokal dibersihkan.
+                const serverRef = window.__garasikuDoc(bridge.db, 'garasiku_fleet', 'shared_state');
+                await window.__garasikuGetDocFromServer(serverRef);
+                const cacheKeys = [
+                    'garasiku_vehicles',
+                    'garasiku_driver_settings',
+                    'garasiku_vehicle_settings',
+                    'garasiku_etolls',
+                    'garasiku_etoll_logs',
+                    'garasiku_driver_master_cache',
+                    'garasiku_device_names_cache',
+                    'garasiku_etoll_monthly_topups'
+                ];
+                cacheKeys.forEach(key => localStorage.removeItem(key));
+                showToast('Cache Dibersihkan', 'Memuat ulang aplikasi dan mengambil data terbaru dari Firebase...', 'success');
+                setTimeout(() => window.location.reload(), 500);
+            } catch (error) {
+                console.error('Clear cache internal gagal:', error);
+                showToast('Gagal Membersihkan Cache', error?.message || 'Server Firebase belum dapat diakses. Cache lokal tetap dipertahankan.', 'error');
+            }
         }
 
         // Firebase Disconnect
