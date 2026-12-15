@@ -1691,7 +1691,7 @@
                 </div>
                 <div class="pt-2 flex items-center justify-between">
                     <button type="button" onclick="disconnectFirebase()" class="px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/60 border border-rose-800/50 text-rose-300 font-semibold">
-                        Gunakan Mode Lokal
+                        Putuskan Koneksi Cloud
                     </button>
                     <div class="flex space-x-2">
                         <button type="button" onclick="closeModal('modal-firebase-config')" class="px-3 py-2 rounded-xl border border-dark-border text-slate-300 font-semibold hover:bg-dark-card">Batal</button>
@@ -6637,23 +6637,41 @@
 
         // Firebase Disconnect
         function disconnectFirebase() {
-            localStorage.setItem('garasiku_force_local', '1');
-            localStorage.removeItem('garasiku_firebase_cfg');
-            if (window.FirebaseBridge) {
-                window.FirebaseBridge.unsubscribers.forEach(unsub => unsub && unsub());
-                window.FirebaseBridge.unsubscribers = [];
-                if (window.FirebaseBridge.sharedStateUnsubscriber) { try { window.FirebaseBridge.sharedStateUnsubscriber(); } catch (e) {} window.FirebaseBridge.sharedStateUnsubscriber = null; }
-                window.FirebaseBridge.isConnected = false;
-                window.FirebaseBridge.lastSyncTime = null;
-                window.FirebaseBridge.db = null;
-                window.FirebaseBridge.auth = null;
-                window.FirebaseBridge.app = null;
-                window.FirebaseBridge.configProjectId = null;
-                window.FirebaseBridge.currentUser = null;
-                window.FirebaseBridge.updateStatusUI(false, "Mode Penyimpanan: Firebase Cloud");
+            // GarasiKu tidak menyediakan mode data lokal: saat cloud diputus, data operasional
+            // dikosongkan agar tidak ada snapshot lama yang tetap terlihat.
+            const bridge = window.FirebaseBridge;
+            if (bridge) {
+                (bridge.unsubscribers || []).forEach(unsub => { try { unsub && unsub(); } catch (_) {} });
+                bridge.unsubscribers = [];
+                ['sharedStateUnsubscriber', 'driverMasterUnsubscriber', 'gateLogsUnsubscriber'].forEach(key => {
+                    if (bridge[key]) { try { bridge[key](); } catch (_) {} bridge[key] = null; }
+                });
+                bridge.isConnected = false;
+                bridge.lastSyncTime = null;
+                bridge.db = null;
+                bridge.auth = null;
+                bridge.app = null;
+                bridge.configProjectId = null;
+                bridge.currentUser = null;
+                bridge.updateStatusUI(false, 'Firebase terputus • data tidak tersedia');
             }
+            if (window.EtollMasterBridge?.masterUnsubscriber) {
+                try { window.EtollMasterBridge.masterUnsubscriber(); } catch (_) {}
+                window.EtollMasterBridge.masterUnsubscriber = null;
+            }
+            window.vehicles = [];
+            window.drivers = [];
+            window.logs = [];
+            window.etolls = [];
+            window.etollLogs = [];
+            window.driverSettings = {};
+            window.vehicleSettings = {};
+            window.cloudEtollState = {};
+            window.cloudAppSettings = {};
             closeModal('modal-firebase-config');
-            showToast("Cloud Diputus", "Firebase diputus. Cache lokal hanya digunakan sementara; sambungkan kembali untuk sinkronisasi multi-device.", "warning");
+            if (typeof renderAll === 'function') renderAll();
+            updateGlobalConnectionIndicator();
+            showToast('Koneksi Cloud Diputus', 'Mode lokal dinonaktifkan. Data operasional hanya ditampilkan setelah Firebase tersambung kembali.', 'warning');
         }
 
         function saveFirebaseSettings(event) {
