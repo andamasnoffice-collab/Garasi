@@ -75,3 +75,32 @@ jobs:
               print("\\n".join(failures))
               raise SystemExit(1)
           PY
+
+      - name: Enforce Firebase-only operational data
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          source = Path("index.html").read_text(encoding="utf-8")
+          cache_keys = [
+              "garasiku_vehicles", "garasiku_driver_settings", "garasiku_vehicle_settings",
+              "garasiku_etolls", "garasiku_etoll_logs", "garasiku_driver_master_cache",
+              "garasiku_device_names_cache", "garasiku_etoll_monthly_topups"
+          ]
+          failures = []
+          for key in cache_keys:
+              for operation in ("getItem", "setItem"):
+                  pattern = rf"localStorage\\.{operation}\\(['\"]{re.escape(key)}['\"]"
+                  if re.search(pattern, source):
+                      failures.append(f"Forbidden localStorage.{operation} for {key}")
+          if "clearInternalDataCacheOnStartup" not in source:
+              failures.append("Automatic startup cache cleanup is missing")
+          if "window.etollLogs = [];" not in source:
+              failures.append("E-Toll failure state must clear in-memory logs")
+          if failures:
+              raise SystemExit("\\n".join(failures))
+          print("PASS: operational data has no localStorage read/write fallback")
+          print("PASS: startup cache cleanup and failure clearing are present")
+          PY
