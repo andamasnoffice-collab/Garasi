@@ -5640,7 +5640,11 @@
                 offCardsSelect.innerHTML = '<option value="">(Tidak ada kartu cadangan OFF)</option>';
             } else {
                 offCardsSelect.innerHTML = '<option value="">-- Pilih Kartu Cadangan OFF --</option>' +
-                    offCards.map(c => `<option value="${c.id}">${c.name} [OFF]</option>`).join('');
+                    offCards.map(c => {
+                        const number = String(c.cardNo || c.number || '').trim();
+                        const label = number || 'Nomor kartu tidak tersedia';
+                        return `<option value="${escapeDeviceText(c.id)}">${escapeDeviceText(label)} [OFF]</option>`;
+                    }).join('');
             }
 
             const drvSelect = document.getElementById('swap-select-new-driver');
@@ -5652,7 +5656,11 @@
             const cardSelect = document.getElementById('swap-select-new-card');
             const poolCards = window.etolls.filter(e => e.status === 'AVAILABLE' && e.active !== false && e.id !== card.id);
             cardSelect.innerHTML = '<option value="">-- Pilih Kartu Pengganti di Garasi --</option>' +
-                poolCards.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+                poolCards.map(c => {
+                    const number = String(c.cardNo || c.number || '').trim();
+                    const label = number || 'Nomor kartu tidak tersedia';
+                    return `<option value="${escapeDeviceText(c.id)}">${escapeDeviceText(label)}</option>`;
+                }).join('');
 
             setSwapMode('off_swap');
             openModal('modal-swap-etoll');
